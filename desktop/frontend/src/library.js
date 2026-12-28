@@ -186,6 +186,9 @@ function aboutFor(content, url) {
   return clip(about, 170);
 }
 
+// A bare reply ("YES", "ok go ahead") says nothing about the document.
+const weakAsk = (t) => /^(yes|yeah|yep|ok(ay)?|sure|do it|go ahead|please|pls|great|perfect|done|for my library)\b/i.test(String(t || '').trim());
+
 // Plain words of a whole message, links taken out.
 function textOf(m) {
   return oneLine(String(m?.content || '').replace(MD_LINK, '$1').replace(BARE, '').replace(/[*_#>`|]+/g, ' ')).replace(/\s*[:·–-]\s*$/, '');
@@ -218,8 +221,7 @@ function contextFor(list, i) {
       if (o?.kind === 'user' && at - (Number(o.at) || 0) < 12 * 3600000) { ask = textOf(o); break; }
     }
   }
-  const weak = /^(yes|yeah|yep|ok(ay)?|sure|do it|go ahead|please|pls|great|perfect|done|for my library)\b/i.test(ask);
-  return { near, ask: !weak && ask.length >= 15 && /\s\S+\s/.test(ask) ? clip(ask, 160) : '' };
+  return { near, ask: !weakAsk(ask) && ask.length >= 15 && /\s\S+\s/.test(ask) ? clip(ask, 160) : '' };
 }
 
 // The description, unless it only repeats the name.
@@ -917,6 +919,7 @@ export function initLibrary(h) {
   hooks = { ...hooks, ...h };
   prune();
   upgrade();
+  for (const e of Object.values(lib.items)) if (e.ask && weakAsk(e.ask)) e.ask = '';
   save();
   $('libraryBtn').addEventListener('click', (e) => { e.stopPropagation(); libraryOpen() ? closeLibrary() : openLibrary(); });
   $('libClose').addEventListener('click', closeLibrary);
