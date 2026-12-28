@@ -30,13 +30,27 @@ function load() {
     collections: Array.isArray(v.collections) ? v.collections : [],
     collapsed: v.collapsed && typeof v.collapsed === 'object' ? v.collapsed : {},
     hosts: Array.isArray(v.hosts) ? v.hosts : [],
+    v: Number(v.v) || 1,
     scan: Object.assign({ started: false, cursor: '', mainDone: false, topicsDone: false, topicsSeen: [], oldestAt: 0 }, v.scan || {}),
   };
 }
 let lib = load();
-// Links an earlier version kept that are no longer counted (sign-in pages and the like).
+if (!Object.keys(lib.items).length) lib.v = 2;
+// Version 2 reads the messages around each link: look back once more so entries
+// found before get their context. Renames, notes, collections and removals stay.
+function upgrade() {
+  if ((lib.v || 1) >= 2) return;
+  lib.v = 2;
+  lib.scan = { started: false, cursor: '', mainDone: false, topicsDone: false, topicsSeen: [], oldestAt: lib.scan.oldestAt || 0 };
+  for (const e of Object.values(lib.items)) if (e.generic) e.previewTried = false;
+}
+// Links an earlier version kept that no longer count: ones you shared, web pages, sign-in pages.
 function prune() {
-  for (const [k, e] of Object.entries(lib.items)) if (e.kind !== 'made' && !classify(e.url)) delete lib.items[k];
+  for (const [k, e] of Object.entries(lib.items)) {
+    if (e.kind === 'made') continue;
+    const c = classify(e.url);
+    if (!c || !c.doc || e.who === 'you') delete lib.items[k];
+  }
 }
 let saveTimer = 0;
 function save() {
@@ -163,12 +177,47 @@ function leadName(content, url) {
 
 // The line of the message the link sits in, as plain words.
 function aboutFor(content, url) {
-  const plain = (s) => oneLine(String(s).replace(MD_LINK, '$1').replace(BARE, '').replace(/[*_#>`|]+/g, ' ').replace(/\s*[:·–-]\s*$/, ''));
+  const plain = (s) => oneLine(String(s).replace(MD_LINK, '$1').replace(BARE, '').replace(/[*_#>`|]+/g, ' ')).replace(/^(\d+[.)]|[-•])\s+/, '').replace(/\s*[:·–-]\s*$/, '');
   const lines = String(content || '').split(/\n+/);
   const line = lines.find((l) => l.includes(url)) || '';
   let about = plain(line);
   if (about.length < 18) about = plain(lines.find((l) => plain(l).length >= 18) || about);
   return clip(about, 170);
+}
+
+// Plain words of a whole message, links taken out.
+function textOf(m) {
+  return oneLine(String(m?.content || '').replace(MD_LINK, '$1').replace(BARE, '').replace(/[*_#>`|]+/g, ' ')).replace(/\s*[:·–-]\s*$/, '');
+}
+// "the claims audit sheet", "your Q1 budget tracker": a document named in passing.
+const NAMED = /\b(?:the|a|an|your|this|new|my)\s+((?:[\w'’&+-]+\s+){0,5}?(?:sheet|spreadsheet|doc|document|deck|slides|tracker|report|table|brief|draft|summary|audit|inventory|plan|checklist|calendar|template|proposal|analysis|list))\b/i;
+function nameIn(text) {
+  const m = String(text || '').match(NAMED);
+  if (!m) return '';
+  const n = oneLine(m[1]);
+  if (/^(sheet|spreadsheet|doc|document|deck|slides|list|table|draft|plan)$/i.test(n)) return '';
+  return n.charAt(0).toUpperCase() + n.slice(1);
+}
+// What surrounds a link in the chat: the same speaker's messages just before and
+// after it (Instinct often sends a link on its own), and the request that led to it.
+function contextFor(list, i) {
+  const m = list[i];
+  const at = Number(m.at) || 0;
+  const near = [];
+  for (const j of [i - 1, i + 1, i - 2]) {
+    const o = list[j];
+    if (!o || o.kind !== m.kind || Math.abs((Number(o.at) || 0) - at) > 5 * 60000) continue;
+    const t = textOf(o);
+    if (t.length >= 20) near.push(t);
+  }
+  let ask = '';
+  if (m.kind !== 'user') {
+    for (let j = i - 1; j >= 0 && j >= i - 12; j--) {
+      const o = list[j];
+      if (o?.kind === 'user' && at - (Number(o.at) || 0) < 12 * 3600000) { ask = textOf(o); break; }
+    }
+  }
+  return { near, ask: ask.length >= 15 && /\s\S+\s/.test(ask) ? clip(ask, 160) : '' };
 }
 
 // The description, unless it only repeats the name.
@@ -177,15 +226,23 @@ function aboutBesides(content, url, name) {
   return name && about.toLowerCase().replace(/^(my|your)\s+/, '') === String(name).toLowerCase() ? '' : about;
 }
 
-function ingest(list, ctx = {}) {
+function ingest(input, ctx = {}) {
   let changed = false;
-  for (const m of list || []) {
-    if (!m || !m.content && !m.link || !['user', 'assistant', 'draft', 'prompt'].includes(m.kind)) continue;
-    for (const { url, text } of linksIn(m)) {
+  const list = (input || []).filter((m) => m && ['user', 'assistant', 'draft', 'prompt'].includes(m.kind))
+    .slice().sort((a, b) => (Number(a.at) || 0) - (Number(b.at) || 0));
+  for (let i = 0; i < list.length; i++) {
+    const m = list[i];
+    if (!m.content && !m.link) continue;
+    const links = linksIn(m);
+    if (!links.length) continue;
+    let cx = null;
+    const context = () => (cx ||= contextFor(list, i));
+    for (const { url, text } of links) {
       const c = classify(url);
       if (!c) continue;
-      const mine = m.kind === 'user';
-      if (!c.doc && !mine) continue; // web pages Instinct cites are not documents
+      // Only what Chicory made or sent: its own files and documents. Links you
+      // paste, and web pages it cites, stay out.
+      if (m.kind === 'user' || !c.doc) continue;
       const key = keyOf(c.u);
       const at = Number(m.at) || Date.now();
       const linkText = text && !/^https?:/i.test(text) ? oneLine(text).replace(/^./, (c) => c.toUpperCase()) : '';
@@ -193,11 +250,13 @@ function ingest(list, ctx = {}) {
       const topicId = m.threadId || ctx.topicId || '';
       let e = lib.items[key];
       if (!e) {
-        const name = linkText || nameFromPath(c.u) || leadName(m.content, url);
-        const about = aboutBesides(m.content, url, name);
+        const { near, ask } = context();
+        let about = aboutBesides(m.content, url, linkText);
+        if (about.length < 25 && near.length) about = clip(near[0], 170);
+        const name = linkText || nameFromPath(c.u) || leadName(m.content, url) || nameIn(m.content) || nameIn(near.join(' ')) || nameIn(ask);
         e = lib.items[key] = {
           key, url, kind: c.kind, label: c.label, title: name || c.label, generic: !name,
-          about, topic, topicId, who: c.kind === 'made' ? 'made' : mine ? 'you' : 'bot',
+          about, ask: ask && ask !== about ? ask : '', topic, topicId, who: c.kind === 'made' ? 'made' : 'bot',
           at, msgId: m.id || '', note: '', col: '', removed: false,
         };
         changed = true;
@@ -206,8 +265,18 @@ function ingest(list, ctx = {}) {
       // Seen again: keep the latest place it came up, fill anything missing.
       if (at >= (e.at || 0) && m.id) { e.at = at; e.msgId = m.id; if (topic) { e.topic = topic; e.topicId = topicId; } }
       if (!e.msgId && m.id) e.msgId = m.id;
-      if (!e.about) e.about = aboutBesides(m.content, url, e.title);
-      if (e.generic && !e.renamed && linkText) { e.title = linkText; e.generic = false; }
+      if (!e.about || e.about.length < 25 || !e.ask) {
+        const { near, ask } = context();
+        let about = aboutBesides(m.content, url, e.title);
+        if (about.length < 25 && near.length) about = clip(near[0], 170);
+        if (about.length > (e.about || '').length) e.about = about;
+        if (!e.ask && ask && ask !== e.about && e.who !== 'you') e.ask = ask;
+      }
+      if (e.generic && !e.renamed) {
+        const { near, ask } = context();
+        const n = linkText || leadName(m.content, url) || nameIn(m.content) || nameIn(near.join(' ')) || nameIn(ask);
+        if (n) { e.title = n; e.generic = false; }
+      }
       if (e.who === 'made' && !e.topic && topic) { e.topic = topic; e.topicId = topicId; }
       changed = true;
     }
@@ -305,7 +374,7 @@ function colWords(c) {
 }
 function autoCol(e) {
   if (!lib.collections.length) return '';
-  const text = `${nameOf(e)} ${e.topic} ${e.about} ${e.note}`.toLowerCase();
+  const text = `${nameOf(e)} ${e.topic} ${e.about} ${e.ask || ''} ${e.note}`.toLowerCase();
   const toks = new Set(words(text).map(stem));
   let best = '', bestN = 0;
   for (const c of lib.collections) {
@@ -393,8 +462,8 @@ const live = () => Object.values(lib.items).filter((e) => !e.removed);
 function nameOf(e) {
   if (!e.generic || e.renamed) return e.title;
   const lead = oneLine(String(e.about || '').split(/[.:;!?(]/)[0]);
-  if (lead.length >= 6 && lead.length <= 70) return lead;
-  return e.topic || e.title;
+  if (lead.length >= 6 && lead.length <= 60) return lead;
+  return e.topic ? `${e.label} · ${e.topic}` : e.title;
 }
 const whoLabel = (e) => (e.who === 'you' ? 'You shared it' : e.who === 'made' ? `${hooks.name()} made it` : `${hooks.name()} shared it`);
 const kindLabel = (e) => (e.kind === 'made' ? `Made by ${hooks.name()}` : e.label);
@@ -411,7 +480,7 @@ function whenLabel(at) {
 }
 function matching() {
   const q = view.query.toLowerCase();
-  return live().filter((e) => !q || `${nameOf(e)} ${e.title} ${e.about} ${e.topic} ${kindLabel(e)} ${e.note} ${colName(colOf(e))}`.toLowerCase().includes(q));
+  return live().filter((e) => !q || `${nameOf(e)} ${e.title} ${e.about} ${e.ask || ''} ${e.topic} ${kindLabel(e)} ${e.note} ${colName(colOf(e))}`.toLowerCase().includes(q));
 }
 const colName = (id) => lib.collections.find((c) => c.id === id)?.name || '';
 const sorted = (list) => (view.sort === 'az' ? list.slice().sort((a, b) => nameOf(a).localeCompare(nameOf(b))) : list.slice().sort((a, b) => (b.at || 0) - (a.at || 0)));
@@ -426,7 +495,10 @@ function kindChips(list, cls) {
 }
 
 function card(e) {
-  const meta = [e.topic, whoLabel(e), whenLabel(e.at)].filter(Boolean).join(' · ');
+  const name = nameOf(e);
+  const topic = e.topic && !name.toLowerCase().includes(e.topic.toLowerCase()) ? e.topic : '';
+  const meta = [topic, whoLabel(e), whenLabel(e.at)].filter(Boolean).join(' · ');
+  const kind = e.kind === 'made' || name.startsWith(e.label) ? '' : `${e.label} · `;
   const copied = view.copied === e.key;
   return `
   <article class="lib-card" data-key="${esc(e.key)}">
@@ -434,8 +506,9 @@ function card(e) {
       <span class="lib-tile k-${e.kind}">${svg(GLYPH[e.kind], 17)}</span>
       <div class="lib-body">
         <div class="lib-title" title="${esc(nameOf(e))}">${esc(nameOf(e))}</div>
-        ${e.about ? `<div class="lib-about">${esc(e.about)}</div>` : ''}
-        <div class="lib-meta">${esc(e.kind === 'made' ? meta : `${e.label} · ${meta}`)}</div>
+        ${e.about && e.about !== name ? `<div class="lib-about">${esc(e.about)}</div>` : ''}
+        ${e.ask ? `<div class="lib-ask"><span>You asked</span> ${esc(e.ask)}</div>` : ''}
+        <div class="lib-meta">${esc(kind + meta)}</div>
         ${e.note ? `<div class="lib-note">${esc(e.note)}</div>` : ''}
       </div>
     </div>
@@ -504,7 +577,7 @@ function renderFull(all) {
   $('libFullRows').innerHTML = shown.map((e) => {
     const copied = view.copied === e.key;
     return `<tr data-key="${esc(e.key)}">
-      <th scope="row"><div class="lib-cell-name"><span class="lib-tile k-${e.kind}">${svg(GLYPH[e.kind], 16)}</span><span class="lib-cell-text"><span class="lib-title">${esc(nameOf(e))}</span><span class="lib-about one">${esc(e.about || e.note || '')}</span></span></div></th>
+      <th scope="row"><div class="lib-cell-name"><span class="lib-tile k-${e.kind}">${svg(GLYPH[e.kind], 16)}</span><span class="lib-cell-text"><span class="lib-title">${esc(nameOf(e))}</span><span class="lib-about one">${esc(e.about || (e.ask ? `You asked: ${e.ask}` : '') || e.note || '')}</span></span></div></th>
       <td><span class="lib-kind k-${e.kind}">${esc(kindLabel(e))}</span></td>
       <td class="c-col">${esc(colName(colOf(e)) || '')}</td>
       <td class="c-topic">${esc(e.topic || '')}</td>
@@ -518,7 +591,7 @@ function renderFull(all) {
     </tr>`;
   }).join('');
   $('libFullNone').hidden = shown.length > 0;
-  $('libFullNone').textContent = all.length ? 'Nothing matches that. Try a topic, or another filter.' : `Nothing here yet. Documents from your chats will be listed as ${hooks.name()} finds them.`;
+  $('libFullNone').textContent = all.length ? 'Nothing matches that. Try a topic, or another filter.' : `Nothing here yet. Files and documents ${hooks.name()} makes for you will be listed here.`;
   const made = all.filter((e) => e.kind === 'made').length;
   $('libFullLine').textContent = shown.length === all.length ? `${all.length} documents · ${made} made by ${hooks.name()}` : `Showing ${shown.length} of ${all.length} documents`;
 }
@@ -721,6 +794,7 @@ async function exportIndex() {
     for (const e of items) {
       lines.push(`- [${nameOf(e).replace(/[[\]]/g, '')}](${e.url}) (${kindLabel(e)})`);
       if (e.about) lines.push(`  ${e.about}`);
+      if (e.ask) lines.push(`  You asked: ${e.ask}`);
       lines.push(`  ${[e.topic && `Topic: ${e.topic}`, whoLabel(e), e.at && new Date(e.at).toLocaleDateString()].filter(Boolean).join(' · ')}`);
       if (e.note) lines.push(`  Note: ${e.note}`);
     }
@@ -770,6 +844,7 @@ export function track(list, ctx) { ingest(list, ctx); }
 export function initLibrary(h) {
   hooks = { ...hooks, ...h };
   prune();
+  upgrade();
   save();
   $('libraryBtn').addEventListener('click', (e) => { e.stopPropagation(); libraryOpen() ? closeLibrary() : openLibrary(); });
   $('libClose').addEventListener('click', closeLibrary);

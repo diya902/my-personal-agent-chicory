@@ -18,6 +18,7 @@ const lateNight = (d = new Date()) => d.getHours() >= 22 || d.getHours() < 6;
 // ---- preferences, all switchable from the menu ------------------------------------
 
 const prefs = Object.assign({ show: true, greet: true, today: true, milestones: true, name: 'Chicory' }, store.get('chicory.prefs', {}));
+prefs.show = true; // Chicory is always shown; the menu no longer offers to hide it
 const savePrefs = () => store.set('chicory.prefs', prefs);
 export const companionName = () => (oneLine(prefs.name).slice(0, 24) || 'Chicory');
 
@@ -467,7 +468,6 @@ function setupMenu() {
     box.checked = !!prefs[key];
     box.addEventListener('change', () => { prefs[key] = box.checked; savePrefs(); after?.(); });
   };
-  bind('showChicory', 'show', applyShow);
   bind('greetToggle', 'greet', () => { if (!prefs.greet) clearGreeting(); });
   bind('todayToggle', 'today');
   bind('milestoneToggle', 'milestones');
