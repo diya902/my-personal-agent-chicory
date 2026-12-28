@@ -16,7 +16,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let hooks = {
   name: () => 'Chicory', files: async () => [], scan: async () => ({ messages: [], cursor: '' }), topics: async () => [],
   topicMessages: async () => [], preview: async () => null, open: () => {}, flash: () => false, openTopicAt: () => {},
-  toast: () => {}, exportFile: async () => '', beforeOpen: () => {}, errText: (e) => String(e?.message || e),
+  toast: () => {}, send: () => false, exportFile: async () => '', beforeOpen: () => {}, errText: (e) => String(e?.message || e),
 };
 
 // ---- what is kept ----------------------------------------------------------------
@@ -31,17 +31,18 @@ function load() {
     collapsed: v.collapsed && typeof v.collapsed === 'object' ? v.collapsed : {},
     hosts: Array.isArray(v.hosts) ? v.hosts : [],
     v: Number(v.v) || 1,
+    naming: v.naming && Array.isArray(v.naming.keys) ? v.naming : null,
     scan: Object.assign({ started: false, cursor: '', mainDone: false, topicsDone: false, topicsSeen: [], oldestAt: 0 }, v.scan || {}),
   };
 }
 let lib = load();
-if (!Object.keys(lib.items).length) lib.v = 2;
+if (!Object.keys(lib.items).length) lib.v = 3;
 // Version 2 reads the messages around each link: look back once more so entries
 // found before get their context. Renames, notes, collections and removals stay.
 function upgrade() {
-  if ((lib.v || 1) >= 2) return;
-  lib.v = 2;
-  lib.scan = { started: false, cursor: '', mainDone: false, topicsDone: false, topicsSeen: [], oldestAt: lib.scan.oldestAt || 0 };
+  if ((lib.v || 1) >= 3) return;
+  lib.v = 3;
+  lib.scan = { started: true, cursor: '', mainDone: false, topicsDone: false, topicsSeen: [], oldestAt: lib.scan.oldestAt || 0 };
   for (const e of Object.values(lib.items)) if (e.generic) e.previewTried = false;
 }
 // Links an earlier version kept that no longer count: ones you shared, web pages, sign-in pages.
@@ -217,7 +218,8 @@ function contextFor(list, i) {
       if (o?.kind === 'user' && at - (Number(o.at) || 0) < 12 * 3600000) { ask = textOf(o); break; }
     }
   }
-  return { near, ask: ask.length >= 15 && /\s\S+\s/.test(ask) ? clip(ask, 160) : '' };
+  const weak = /^(yes|yeah|yep|ok(ay)?|sure|do it|go ahead|please|pls|great|perfect|done|for my library)\b/i.test(ask);
+  return { near, ask: !weak && ask.length >= 15 && /\s\S+\s/.test(ask) ? clip(ask, 160) : '' };
 }
 
 // The description, unless it only repeats the name.
@@ -265,7 +267,7 @@ function ingest(input, ctx = {}) {
       // Seen again: keep the latest place it came up, fill anything missing.
       if (at >= (e.at || 0) && m.id) { e.at = at; e.msgId = m.id; if (topic) { e.topic = topic; e.topicId = topicId; } }
       if (!e.msgId && m.id) e.msgId = m.id;
-      if (!e.about || e.about.length < 25 || !e.ask) {
+      if (!e.named && (!e.about || e.about.length < 25 || !e.ask)) {
         const { near, ask } = context();
         let about = aboutBesides(m.content, url, e.title);
         if (about.length < 25 && near.length) about = clip(near[0], 170);
@@ -597,6 +599,7 @@ function renderFull(all) {
 }
 
 function renderScan() {
+  renderNaming();
   const done = lib.scan.mainDone && lib.scan.topicsDone;
   const box = $('libScan');
   box.hidden = done && !scan.error;
@@ -839,7 +842,76 @@ function wireList(root) {
   });
 }
 
-export function track(list, ctx) { ingest(list, ctx); }
+export function track(list, ctx) { ingest(list, ctx); readNames(list); }
+
+// ---- real names, from Chicory ---------------------------------------------------------
+// Google keeps private file names from link previews, and the app never sees the
+// calls that made a document, so only Chicory can open each one and say what it
+// is. One message asks; its reply ("3 | Title | what it's about") fills them in.
+
+const NAMING_WINDOW = 45 * 60000;
+const unnamed = () => live().filter((e) => e.kind !== 'made' && !e.renamed && !e.named);
+
+function askForNames() {
+  const list = unnamed().sort((a, b) => (b.at || 0) - (a.at || 0)).slice(0, 30);
+  if (!list.length) return;
+  const text = 'For my Library: please open each of these files and reply with one line per file, ' +
+    'in exactly this form and nothing else:\nnumber | the file\'s real title | what it\'s about, in one short sentence\n\n' +
+    list.map((e, i) => `${i + 1}. ${e.url}`).join('\n');
+  if (!hooks.send(text)) { hooks.toast("You're offline. Try again once Chicory is connected."); return; }
+  lib.naming = { at: Date.now(), keys: list.map((e) => e.key), done: [] };
+  save();
+  render();
+}
+
+function readNames(list) {
+  const n = lib.naming;
+  if (!n) return;
+  let changed = false;
+  for (const m of list || []) {
+    if (!m || m.kind !== 'assistant' || (Number(m.at) || 0) < n.at - 2000) continue;
+    for (const raw of String(m.content || '').split(/\n+/)) {
+      const line = raw.replace(/[*_`]/g, '').replace(/^\s*\|/, '').trim();
+      const hit = line.match(/^(?:[-•]\s*)?(\d{1,3})[.)]?\s*\|\s*(.+?)\s*\|\s*(.+?)\s*\|?\s*$/);
+      if (!hit) continue;
+      const e = lib.items[n.keys[Number(hit[1]) - 1]];
+      if (!e || e.renamed) continue;
+      const title = clip(oneLine(hit[2]), 90);
+      if (!title || /^(title|the file'?s real title)$/i.test(title)) continue;
+      e.title = title; e.generic = false; e.named = true;
+      e.about = clip(oneLine(hit[3]), 170);
+      e.ask = '';
+      if (!n.done.includes(e.key)) n.done.push(e.key);
+      changed = true;
+    }
+  }
+  if (n.done.length >= n.keys.length) lib.naming = null;
+  if (changed) { save(); queueRender(); }
+}
+
+function renderNaming() {
+  const box = $('libName');
+  const n = lib.naming;
+  if (n && Date.now() - n.at > NAMING_WINDOW) {
+    lib.naming = null; save();
+    if (n.done.length) hooks.toast(`${hooks.name()} named ${n.done.length} of ${n.keys.length} documents.`);
+  }
+  const left = unnamed().length;
+  const scanning = !(lib.scan.mainDone && lib.scan.topicsDone);
+  box.hidden = !lib.naming && (!left || scanning);
+  if (box.hidden) return;
+  const b = $('libNameBtn');
+  if (lib.naming) {
+    const { done, keys } = lib.naming;
+    $('libNameTitle').textContent = `Waiting for ${hooks.name()}`;
+    $('libNameText').textContent = done.length ? `${done.length} of ${keys.length} named so far.` : `${hooks.name()} is opening ${keys.length} ${keys.length === 1 ? 'file' : 'files'}. Names fill in here when it replies.`;
+    b.textContent = 'Stop';
+  } else {
+    $('libNameTitle').textContent = 'Get the real names';
+    $('libNameText').textContent = `${left} ${left === 1 ? 'document has' : 'documents have'} a guessed name. ${hooks.name()} can open ${left > 30 ? 'the newest 30' : left === 1 ? 'it' : 'them'} and send back each title and what it's about. This sends one message in your chat.`;
+    b.textContent = `Ask ${hooks.name()}`;
+  }
+}
 
 export function initLibrary(h) {
   hooks = { ...hooks, ...h };
@@ -855,6 +927,9 @@ export function initLibrary(h) {
   $('libExport').addEventListener('click', exportIndex);
   $('libFullExport').addEventListener('click', exportIndex);
   $('libScanBtn').addEventListener('click', () => { if (scan.running) { scan.paused = true; } else runScan(); });
+  $('libNameBtn').addEventListener('click', () => {
+    if (lib.naming) { lib.naming = null; save(); render(); } else askForNames();
+  });
   wireList($('library'));
   wireList($('libFull'));
   $('libPop').addEventListener('click', (e) => { const b = e.target.closest('[data-pop]'); if (!b) return; if (b.dataset.pop === 'save') popSave?.(); else closePop(); });

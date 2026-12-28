@@ -1,21 +1,23 @@
-/* Paper and cocoa: a warm, quiet reading surface. Replies sit on the page like
-   a letter; only what you wrote gets a bubble. */
+/* Sage by day, paper and cocoa by night: a calm reading surface. Replies sit on
+   the page like a letter; only what you wrote gets a bubble. */
 
 :root {
-  --paper: #fbf8f4;
+  --paper: #f8faf6;
   --raised: #ffffff;
-  --sunk: #f3ece4;
-  --ink: #3f2b29;
-  --ink-2: rgb(63 43 41 / .68);
-  --ink-3: rgb(63 43 41 / .46);
-  --line: rgb(63 43 41 / .13);
-  --mine: #4d3533;
-  --on-mine: #fbf3ea;
-  --live: #4f9383;
-  --wait: #c08a2e;
-  --err: #cf3a45;
-  --link: #9a4a2c;
-  --shadow: 0 1px 2px rgb(63 43 41 / .06), 0 8px 24px rgb(63 43 41 / .10);
+  --sunk: #edf2eb;
+  --ink: #1d2620;
+  --ink-2: rgb(29 38 32 / .72);
+  --ink-3: rgb(29 38 32 / .52);
+  --line: rgb(29 38 32 / .11);
+  --mine: #2f5d45;
+  --on-mine: #f3f8f2;
+  --bubble: #dcebdf;
+  --on-bubble: #1c3a29;
+  --live: #3f8a6e;
+  --wait: #b7832a;
+  --err: #c8394a;
+  --link: #2d6a4c;
+  --shadow: 0 1px 2px rgb(29 38 32 / .05), 0 8px 24px rgb(29 38 32 / .08);
   --display: "Instrument Serif", "Iowan Old Style", Georgia, serif;
   --text: "Hanken Grotesk Variable", -apple-system, "Segoe UI", system-ui, sans-serif;
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
@@ -32,6 +34,8 @@
   --line: rgb(242 233 225 / .13);
   --mine: #ecdccd;
   --on-mine: #2b1f1d;
+  --bubble: #ecdccd;
+  --on-bubble: #2b1f1d;
   --live: #7fc1b0;
   --wait: #e0ae58;
   --err: #f0737b;
@@ -157,7 +161,7 @@ button { font: inherit; color: inherit; }
 
 .bubble {
   max-width: 82%; padding: 9px 14px; border-radius: 20px 20px 6px 20px;
-  background: var(--mine); color: var(--on-mine);
+  background: var(--bubble); color: var(--on-bubble);
   white-space: pre-wrap; overflow-wrap: anywhere; user-select: text;
 }
 .turn.me.pending .bubble { opacity: .55; }
@@ -527,12 +531,12 @@ button { font: inherit; color: inherit; }
   display: flex; align-items: center; gap: 10px; padding: 8px 12px 8px 8px; border-radius: 999px;
   background: var(--raised); box-shadow: inset 0 0 0 1px var(--line); width: min(280px, 100%); box-sizing: border-box;
 }
-.turn.me .voice { background: var(--mine); color: var(--on-mine); box-shadow: none; }
+.turn.me .voice { background: var(--bubble); color: var(--on-bubble); box-shadow: none; }
 .voice-btn {
   width: 32px; height: 32px; flex: none; border-radius: 50%; border: none; cursor: pointer;
   display: grid; place-items: center; background: var(--mine); color: var(--on-mine);
 }
-.turn.me .voice-btn { background: var(--on-mine); color: var(--mine); }
+.turn.me .voice-btn { background: var(--on-bubble); color: var(--bubble); }
 .voice-btn svg { width: 14px; height: 14px; }
 .voice-bars { flex: 1; min-width: 0; height: 26px; display: flex; align-items: center; gap: 2px; cursor: pointer; }
 .voice-bars i { flex: 1; min-width: 2px; border-radius: 2px; background: currentColor; opacity: .32; }
@@ -768,7 +772,7 @@ body.wide.saved-open #log, body.wide.saved-open #composer, body.wide.saved-open 
   position: absolute; top: -11px; right: 12px; z-index: 2;
   display: flex; align-items: center; gap: 4px; height: 22px; padding: 0 9px 0 7px; border-radius: 999px;
   border: none; background: var(--raised); color: var(--ink-2); font: 500 11.5px var(--text); cursor: pointer;
-  box-shadow: inset 0 0 0 1px var(--line), 0 2px 6px rgb(63 43 41 / .10);
+  box-shadow: inset 0 0 0 1px var(--line), 0 2px 6px rgb(0 0 0 / .08);
   opacity: 0; transform: translateY(2px); transition: opacity .12s, transform .12s;
 }
 .save-btn svg { width: 12px; height: 12px; flex: none; }
@@ -797,9 +801,9 @@ body.wide.saved-open #log, body.wide.saved-open #composer, body.wide.saved-open 
 
 /* ---- Library ---- */
 :root {
-  --k-made-bg: #f8e0dc; --k-made-fg: #8a3b30; --k-doc-bg: #e1eaf6; --k-doc-fg: #2a4f80;
+  --k-made-bg: #f6e4da; --k-made-fg: #8a4a30; --k-doc-bg: #e1eaf6; --k-doc-fg: #2a4f80;
   --k-sheet-bg: #dcefe6; --k-sheet-fg: #2f6e5f; --k-slides-bg: #fbefc9; --k-slides-fg: #7a5a12;
-  --k-other-bg: #efe8e0; --k-other-fg: #5a4644;
+  --k-other-bg: #e9eee8; --k-other-fg: #4a5a50;
 }
 :root[data-theme="dark"] {
   --k-made-bg: #3d2623; --k-made-fg: #f0b3a8; --k-doc-bg: #1f2a3a; --k-doc-fg: #a9c4ea;
@@ -815,6 +819,7 @@ body.wide.library-open #log, body.wide.library-open #composer, body.wide.library
   display: grid; grid-template-columns: 52px 1fr; gap: 4px 10px; align-items: center;
   padding: 10px 12px; margin-bottom: 10px; border-radius: 14px; background: var(--raised); border: 1px solid var(--line);
 }
+.lib-name { grid-template-columns: 1fr auto; }
 .lib-scan-chicory { width: 52px; height: 64px; display: block; grid-row: span 2; }
 .lib-scan-title { font: 400 17px/1.2 var(--display); }
 .lib-scan-sub { font-size: 12px; color: var(--ink-2); margin-top: 2px; line-height: 1.4; }

@@ -1056,13 +1056,20 @@ function send() {
   const text = ui.input.value.trim();
   const files = state.files;
   if ((!text && !files.length) || state.connState !== 'live') return;
-  const clientId = newClientId();
   const reply = state.reply;
   setReply(null);
   const bubble = userTurn(text, { content: text, replyTo: reply?.preview, files: files.map((f) => ({ kind: f.mime.startsWith('image/') ? 'image' : 'file', name: f.name, size: f.size, url: f.url })) });
   state.files = [];
   renderTray();
   localStorage.removeItem('draft');
+  ui.input.value = '';
+  autosize();
+  postTurn(text, files, reply, bubble);
+}
+
+// Show a turn of yours and send it.
+function postTurn(text, files, reply, bubble) {
+  const clientId = newClientId();
   bubble.classList.add('fresh');
   state.pending.set(clientId, bubble);
   const day = dayLabel(Date.now());
@@ -1074,10 +1081,16 @@ function send() {
   ui.empty.hidden = true;
   chicory.clearGreeting();
   state.sentAt = Date.now();
-  ui.input.value = '';
-  autosize();
   scrollToBottom();
   deliver(text, clientId, bubble, files, reply?.id || '');
+}
+
+// Send a message written by the app (the Library's naming request), leaving
+// whatever you are typing alone.
+function sendText(text) {
+  if (!text || state.connState !== 'live') return false;
+  postTurn(text, [], null, userTurn(text, { content: text, files: [] }));
+  return true;
 }
 
 // ---- replying to one message, reacting, copying -----------------------------------
@@ -1831,6 +1844,7 @@ library.initLibrary({
   openTopicAt: (id, title, msgId) => openTopic({ id, title }, msgId),
   toast,
   exportFile: (md) => ExportLibrary(md),
+  send: sendText,
   beforeOpen: () => { closeTopics(); closeMenu(); chicory.closeSaved(); },
   errText,
 });
