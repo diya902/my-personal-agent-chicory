@@ -75,23 +75,23 @@ void instinctSetupTray(void) {
 			dot(3.1, 4.8, 1.7);
 			return YES;
 		}];
-		img.accessibilityDescription = @"Instinct";
+		img.accessibilityDescription = @"Chicory";
 		if (img != nil) {
 			[img setTemplate:YES];
 			instinctItem.button.image = img;
 		} else {
-			instinctItem.button.title = @"Instinct";
+			instinctItem.button.title = @"Chicory";
 		}
-		instinctItem.button.toolTip = @"Instinct (right-click for more)";
+		instinctItem.button.toolTip = @"Chicory (right-click for more)";
 		instinctItem.button.target = instinctTarget;
 		instinctItem.button.action = @selector(click:);
 		[instinctItem.button sendActionOn:NSEventMaskLeftMouseUp | NSEventMaskRightMouseUp];
 
 		NSMenu *m = [NSMenu new];
-		[m addItem:instinctMenuItem(@"Show Instinct", 1, @"i", NSEventModifierFlagControl | NSEventModifierFlagOption)];
+		[m addItem:instinctMenuItem(@"Show Chicory", 1, @"i", NSEventModifierFlagControl | NSEventModifierFlagOption)];
 		[m addItem:instinctMenuItem(@"Reconnect", 2, @"", 0)];
 		[m addItem:[NSMenuItem separatorItem]];
-		[m addItem:instinctMenuItem(@"Quit Instinct Desktop", 3, @"q", NSEventModifierFlagCommand)];
+		[m addItem:instinctMenuItem(@"Quit Chicory", 3, @"q", NSEventModifierFlagCommand)];
 		instinctMenu = m;
 
 		EventTypeSpec spec = { kEventClassKeyboard, kEventHotKeyPressed };

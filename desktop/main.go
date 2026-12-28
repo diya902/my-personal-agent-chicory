@@ -23,13 +23,10 @@ func main() {
 	st := openStore()
 	app := NewApp(st)
 
-	w, h := 480, 720
-	if ws := st.settings().Window; ws.Saved && ws.Width >= 380 && ws.Height >= 480 {
-		w, h = ws.Width, ws.Height
-	}
+	w, h := desktopSize(st.settings().Window)
 
 	err := wails.Run(&options.App{
-		Title:     "Instinct",
+		Title:     appTitle,
 		Width:     w,
 		Height:    h,
 		MinWidth:  380,
@@ -54,8 +51,8 @@ func main() {
 		},
 		Mac: &mac.Options{
 			About: &mac.AboutInfo{
-				Title:   "Instinct Desktop " + Version,
-				Message: "An unofficial desktop client for Instinct.\nNot affiliated with or endorsed by Instinct.",
+				Title:   "Chicory " + Version,
+				Message: "Your Instinct chats on the desktop, with Chicory the panda.\nUnofficial; not affiliated with or endorsed by Instinct.",
 			},
 		},
 		Bind: []interface{}{app},

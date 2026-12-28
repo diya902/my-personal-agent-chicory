@@ -18,6 +18,10 @@ export function Contact() {
   return window['go']['main']['App']['Contact']();
 }
 
+export function ExportSaved(arg1) {
+  return window['go']['main']['App']['ExportSaved'](arg1);
+}
+
 export function Files(arg1) {
   return window['go']['main']['App']['Files'](arg1);
 }

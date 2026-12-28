@@ -5,9 +5,11 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	wruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
@@ -46,8 +48,10 @@ func (a *App) domReady(ctx context.Context) {
 		return
 	}
 	w := a.store.settings().Window
-	if w.Saved && onSomeScreen(ctx, w) {
+	if ww, wh := desktopSize(w); ww == w.Width && wh == w.Height && onSomeScreen(ctx, w) {
 		wruntime.WindowSetPosition(ctx, w.X, w.Y)
+	} else {
+		wruntime.WindowCenter(ctx)
 	}
 }
 
@@ -509,7 +513,20 @@ func (a *App) SendReply(text, clientID, replyTo string, files []OutgoingFile) (b
 const (
 	panelWidth  = 400
 	panelMargin = 10
+	appTitle    = "Chicory"
+	// A normal desktop window by default. A window saved smaller than this
+	// (the old phone-sized default) opens at the desktop size instead.
+	defaultWidth, defaultHeight   = 1200, 788
+	minSavedWidth, minSavedHeight = 760, 560
 )
+
+// desktopSize is the size the free-floating window opens at.
+func desktopSize(w windowState) (int, int) {
+	if w.Saved && w.Width >= minSavedWidth && w.Height >= minSavedHeight {
+		return w.Width, w.Height
+	}
+	return defaultWidth, defaultHeight
+}
 
 // SetLayout switches between "window", "right", "left" and (on macOS)
 // "menubar", and remembers it.
@@ -547,11 +564,11 @@ func (a *App) applyLayout(side string) {
 		wruntime.WindowSetAlwaysOnTop(ctx, false)
 		normalWindowLevel()
 		w := a.store.settings().Window
-		if w.Saved && w.Width >= 380 && w.Height >= 480 && onSomeScreen(ctx, w) {
-			wruntime.WindowSetSize(ctx, w.Width, w.Height)
+		if ww, wh := desktopSize(w); ww == w.Width && wh == w.Height && onSomeScreen(ctx, w) {
+			wruntime.WindowSetSize(ctx, ww, wh)
 			wruntime.WindowSetPosition(ctx, w.X, w.Y)
 		} else {
-			wruntime.WindowSetSize(ctx, 480, 720)
+			wruntime.WindowSetSize(ctx, ww, wh)
 			wruntime.WindowCenter(ctx)
 		}
 		return
@@ -585,6 +602,26 @@ func panelDock(side string, screenW, screenH int) (x, y, h int) {
 		x = panelMargin
 	}
 	return x, y, h
+}
+
+// ExportSaved asks where to save the Saved list as Markdown and writes it there.
+// It returns the chosen path, or "" if the person cancelled.
+func (a *App) ExportSaved(markdown string) (string, error) {
+	path, err := wruntime.SaveFileDialog(a.ctx, wruntime.SaveDialogOptions{
+		Title:           "Export saved messages",
+		DefaultFilename: "Chicory saved " + time.Now().Format("2006-01-02") + ".md",
+		Filters:         []wruntime.FileFilter{{DisplayName: "Markdown", Pattern: "*.md"}},
+	})
+	if err != nil || path == "" {
+		return "", err
+	}
+	if !strings.HasSuffix(strings.ToLower(path), ".md") {
+		path += ".md"
+	}
+	if err := os.WriteFile(path, []byte(markdown), 0o600); err != nil {
+		return "", err
+	}
+	return path, nil
 }
 
 // HideWindow tucks the app away; the tray icon or hotkey brings it back.

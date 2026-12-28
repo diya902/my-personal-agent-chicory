@@ -6,8 +6,9 @@ import { marked } from 'marked';
 import DOMPurify from 'dompurify';
 import {
   Boot, Resume, ConnectBrowser, ConnectWithCookie, LoadOlder, SendReply, ReactTo, LinkPreview, SendLocation, ShareMyLocation, Topics, TopicMessages, Files, UpdateDraft, SignOut, Contact,
-  SetNotifications, Notify, SetLayout, HideWindow,
+  SetNotifications, Notify, SetLayout, HideWindow, ExportSaved,
 } from '../wailsjs/go/main/App';
+import * as chicory from './companion.js';
 import { EventsOn, BrowserOpenURL } from '../wailsjs/runtime/runtime';
 
 // ---- dom ------------------------------------------------------------------------
@@ -32,6 +33,7 @@ const ui = {
   recBar: $('recBar'), recTime: $('recTime'), recStop: $('recStop'), recDiscard: $('recDiscard'),
   peek: $('peek'), peekTitle: $('peekTitle'), peekHost: $('peekHost'), peekClose: $('peekClose'),
   actions: $('actions'), replyBar: $('replyBar'), replyText: $('replyText'), replyCancel: $('replyCancel'),
+  savedBtn: $('savedBtn'), greetSlot: $('greetSlot'), toast: $('toast'), toastText: $('toastText'), toastAction: $('toastAction'),
 };
 
 const isMac = navigator.platform.toUpperCase().includes('MAC');
@@ -56,6 +58,7 @@ const state = {
   busy: false,
   files: [], // attachments waiting in the composer: { name, mime, size, data (base64), url (blob) }
   layout: 'window',
+  sentAt: 0, // when we last sent, so Chicory can perk up
 };
 
 const errText = (e) => (e && e.message) ? e.message : String(e ?? 'Something went wrong');
@@ -420,6 +423,7 @@ function decorate(el, m) {
   if (m.threadId) el.dataset.threadId = m.threadId;
   if (m.thread) el.dataset.thread = m.thread;
   if (m.content) el.dataset.text = m.content.slice(0, 4000);
+  if (m.at) el.dataset.at = String(m.at);
   if (m.note) {
     const n = document.createElement('div');
     n.className = 'turn-note';
@@ -700,6 +704,9 @@ function buildBubble(m) {
 function appendMessages(list, live) {
   const stick = nearBottom();
   let gotReply = false;
+  const wasAwaiting = state.awaitingUntil > Date.now() || Math.max(state.activity.run, state.activity.typing) > Date.now();
+  chicory.track(list);
+  if (live && list.some((m) => !state.rendered.has(m.id))) chicory.clearGreeting();
   for (const m of list) {
     if (state.rendered.has(m.id)) continue;
     state.rendered.add(m.id);
@@ -739,12 +746,14 @@ function appendMessages(list, live) {
   refreshRead();
   refreshTopics();
   refreshTyping();
+  if (gotReply && live) chicory.onReplyArrived(wasAwaiting);
   if (stick) scrollToBottom();
   else if (live && list.length) ui.jump.hidden = false;
 }
 
 function prependMessages(list) {
   const before = ui.log.scrollHeight;
+  chicory.track(list);
   const frag = document.createDocumentFragment();
   let lastDay = '';
   for (const m of list) {
@@ -812,7 +821,7 @@ function refreshTyping() {
   ui.activity.hidden = !show;
   if (show) {
     const working = Math.max(run, step) > now;
-    ui.activityLabel.textContent = typing > now ? 'Writing a reply' : working ? (doingLabel(state.doing) || 'Working on it') : 'Sent to Instinct';
+    ui.activityLabel.textContent = typing > now ? 'Writing a reply' : working ? (doingLabel(state.doing) || 'Working on it') : `Sent to ${chicory.companionName()}`;
     const secs = Math.floor((now - state.workingSince) / 1000);
     const parts = [];
     if (state.steps > 0) parts.push(state.steps === 1 ? '1 step' : `${state.steps} steps`);
@@ -820,6 +829,14 @@ function refreshTyping() {
     ui.activityMeta.textContent = parts.join(', ');
     if (stick) scrollToBottom();
   }
+  chicory.setActivity({
+    conn: ui.gate.hidden ? state.connState : 'offline',
+    typing: show && typing > now,
+    working: show && Math.max(run, step) > now,
+    doing: state.doing,
+    awaiting: show && state.awaitingUntil > now,
+    sentAt: state.sentAt,
+  });
   clearTimeout(typingTimer);
   if (show) typingTimer = setTimeout(refreshTyping, Math.min(1000, until - now + 50));
 }
@@ -829,7 +846,7 @@ function refreshTyping() {
 function setConn(s, detail = '') {
   state.connState = s;
   ui.mark.className = 'mark ' + ({ live: 'on', connecting: 'wait', reconnecting: 'wait', offline: 'off', expired: 'off' }[s] || '');
-  ui.title.textContent = 'Instinct';
+  ui.title.textContent = chicory.companionName();
   const sub = {
     live: state.user && state.user !== 'Instinct' ? `Signed in as ${state.user}` : 'Connected',
     connecting: 'Connecting…',
@@ -868,7 +885,10 @@ function showGate(message = '') {
   ui.menuWrap.hidden = true;
   ui.topicsBtn.hidden = true;
   ui.drawerBtn.hidden = true;
+  ui.savedBtn.hidden = true;
   closeTopics();
+  chicory.closeSaved();
+  chicory.closeSave();
   closeActions();
   setReply(null);
   ui.banner.hidden = true;
@@ -876,9 +896,10 @@ function showGate(message = '') {
   ui.jump.hidden = true;
   ui.gateErr.textContent = message;
   setGateBusy(false);
-  ui.title.textContent = 'Instinct';
+  ui.title.textContent = chicory.companionName();
   ui.subtitle.textContent = 'Not connected';
   ui.mark.className = 'mark';
+  refreshTyping();
 }
 
 function showChat() {
@@ -888,6 +909,7 @@ function showChat() {
   ui.menuWrap.hidden = false;
   ui.topicsBtn.hidden = false;
   ui.drawerBtn.hidden = false;
+  ui.savedBtn.hidden = false;
   // Instinct's own number and address, as the phone app shows them.
   Contact().then((c) => {
     const parts = [];
@@ -916,6 +938,8 @@ function onConnected(res) {
   showChat();
   appendMessages(res.messages || [], false);
   ui.older.hidden = !res.hasOlder;
+  chicory.showGreeting(ui.greetSlot, { empty: ui.messages.childElementCount === 0 });
+  ui.empty.hidden = true;
   setConn('live');
   if (res.working) { state.activity.run = Date.now() + 90000; refreshTyping(); }
   scrollToBottom();
@@ -1024,6 +1048,8 @@ function send() {
   }
   ui.messages.appendChild(bubble);
   ui.empty.hidden = true;
+  chicory.clearGreeting();
+  state.sentAt = Date.now();
   ui.input.value = '';
   autosize();
   scrollToBottom();
@@ -1081,6 +1107,7 @@ function openActions(el, x, y, fileIndex = -1) {
   };
   if (sent) item('Reply', () => setReply({ id: fileIndex >= 0 ? `${id}#${fileIndex}` : id, preview: fileIndex >= 0 ? 'Attachment' : (text || 'Attachment').replace(/\s+/g, ' ').slice(0, 120) }));
   if (text) item('Copy', () => navigator.clipboard.writeText(text).catch(() => {}));
+  if (sent && text && fileIndex < 0) item('Save for later', () => chicory.openSave(el, x, y));
   if (!ui.actions.childElementCount) return;
   ui.actions.hidden = false;
   const r = ui.actions.getBoundingClientRect();
@@ -1156,7 +1183,7 @@ async function loadTopics(query = '') {
   // Search shows nothing until you type; the drawer always lists everything.
   if (state.drawerMode !== 'drawer' && !query) {
     ui.topicsBody.textContent = '';
-    ui.topicsBody.appendChild(drawerNote('Search your topics and the files Instinct has made.'));
+    ui.topicsBody.appendChild(drawerNote(`Search your topics and the files ${chicory.companionName()} has made.`));
     return;
   }
   const [topics, files] = await Promise.allSettled([Topics(query), Files(query)]);
@@ -1165,7 +1192,7 @@ async function loadTopics(query = '') {
   if (topics.status === 'rejected') {
     ui.topicsBody.appendChild(drawerNote(`Could not load topics: ${errText(topics.reason)}`));
   } else if (!topics.value?.length) {
-    ui.topicsBody.appendChild(drawerNote(query ? `No topic matches "${query}".` : 'No topics yet. Instinct names them as you talk.'));
+    ui.topicsBody.appendChild(drawerNote(query ? `No topic matches "${query}".` : `No topics yet. ${chicory.companionName()} names them as you talk.`));
   } else {
     for (const t of topics.value) {
       ui.topicsBody.appendChild(drawerRow(topicIcon(t.icon), t.title || 'Untitled', t.at ? ago(t.at) : '', () => openTopic(t)));
@@ -1178,7 +1205,7 @@ async function loadTopics(query = '') {
   if (files.status === 'rejected') {
     ui.topicsBody.appendChild(drawerNote(`Could not load files: ${errText(files.reason)}`));
   } else if (!files.value?.length) {
-    ui.topicsBody.appendChild(drawerNote(query ? `No file matches "${query}".` : 'Files that Instinct makes for you will be shown here.'));
+    ui.topicsBody.appendChild(drawerNote(query ? `No file matches "${query}".` : `Files that ${chicory.companionName()} makes for you will be shown here.`));
   } else {
     for (const f of files.value) {
       ui.topicsBody.appendChild(drawerRow(TOPIC_ICONS.file, f.title || 'Untitled file', f.at ? ago(f.at) : '', () => BrowserOpenURL(f.url)));
@@ -1232,6 +1259,7 @@ async function openTopic(t) {
 // Two ways in. The drawer (left) is for browsing: every topic, then files, with
 // a search field at the bottom. Search (right) is only search.
 function openTopics(mode = 'search') {
+  chicory.closeSaved();
   state.drawerMode = mode;
   ui.topics.classList.toggle('as-drawer', mode === 'drawer');
   ui.topics.classList.remove('in-topic');
@@ -1325,12 +1353,17 @@ let rec = null; // the recording in progress
 async function startRecording() {
   if (rec) return;
   let stream;
+  // If macOS is still asking, say so rather than looking stuck.
+  const asking = setTimeout(() => composerError('Waiting for microphone access. Allow it in the macOS prompt.', true), 1500);
   try {
     stream = await navigator.mediaDevices.getUserMedia({ audio: true });
   } catch {
-    composerError('The microphone is not available. Allow it for this app in your system settings.');
+    clearTimeout(asking);
+    composerError('The microphone is not available. Allow it for this app in System Settings → Privacy & Security → Microphone.');
     return;
   }
+  clearTimeout(asking);
+  composerError('');
   const type = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm', 'audio/ogg'].find((t) => MediaRecorder.isTypeSupported(t)) || '';
   const mr = new MediaRecorder(stream, type ? { mimeType: type } : undefined);
   const chunks = [];
@@ -1504,7 +1537,7 @@ function plain(md) {
 function maybeNotify(m) {
   if (!ui.notifyToggle.checked) return;
   if (!document.hidden && document.hasFocus()) return;
-  Notify(m.kind === 'error' ? 'Instinct error' : (m.who || 'Instinct'), plain(m.content) || (m.files?.length ? 'Sent an attachment' : ''));
+  Notify(m.kind === 'error' ? 'Instinct error' : (m.who && m.who !== 'Instinct' ? m.who : chicory.companionName()), plain(m.content) || (m.files?.length ? 'Sent an attachment' : ''));
 }
 
 // ---- menu -----------------------------------------------------------------------
@@ -1525,6 +1558,8 @@ document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
   if (!ui.actions.hidden) { closeActions(); return; }
   if (!ui.menu.hidden) { closeMenu(); return; }
+  if (chicory.saveOpen()) { chicory.closeSave(); return; }
+  if (chicory.savedOpen()) { chicory.closeSaved(); return; }
   if (!ui.topics.hidden) { closeTopics(); return; }
   if (state.reply) { setReply(null); return; }
   // Docked, Escape puts the panel away; the hotkey or menu-bar icon brings it back.
@@ -1691,6 +1726,37 @@ EventsOn('menu:reconnect', () => { if (ui.gate.hidden) reconnect(); });
 EventsOn('menu:signout', () => { if (ui.gate.hidden) signOut(); });
 EventsOn('menu:focus', () => { if (ui.gate.hidden) ui.input.focus(); else ui.connectBtn.focus(); });
 
+// ---- Chicory: the panda, Saved and gentle motivation -------------------------------
+
+let toastTimer = null;
+function toast(msg, action) {
+  ui.toastText.textContent = msg;
+  ui.toastAction.hidden = !action;
+  if (action) { ui.toastAction.textContent = action.label; ui.toastAction.onclick = () => { ui.toast.hidden = true; action.fn(); }; }
+  ui.toast.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { ui.toast.hidden = true; }, 4200);
+}
+function flashMessage(id) {
+  const target = ui.messages.querySelector(`[data-id="${CSS.escape(id)}"]`);
+  if (!target) return false;
+  target.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  target.classList.remove('flash');
+  void target.offsetWidth;
+  target.classList.add('flash');
+  return true;
+}
+chicory.initCompanion({
+  notify: (title, body) => { if (ui.notifyToggle.checked) Notify(title, body); else toast(`${title}: ${body}`); },
+  exportFile: (md) => ExportSaved(md),
+  toast,
+  flash: flashMessage,
+  isWorking: () => Math.max(state.activity.run, state.activity.typing, state.awaitingUntil) > Date.now(),
+  appendToLog: (el) => { const stick = nearBottom(); ui.messages.appendChild(el); if (stick) scrollToBottom(); },
+  beforeSavedOpen: () => { closeTopics(); closeMenu(); },
+});
+refreshTyping();
+
 // ---- boot -----------------------------------------------------------------------
 
 (async function boot() {
@@ -1703,7 +1769,7 @@ EventsOn('menu:focus', () => { if (ui.gate.hidden) ui.input.focus(); else ui.con
   }
   ui.notifyToggle.checked = !!b.notifications;
   ui.notifyRow.hidden = !b.canNotify;
-  ui.menuFoot.textContent = `Instinct Desktop ${b.version}, unofficial`;
+  ui.menuFoot.textContent = `Chicory ${b.version}, an unofficial Instinct client`;
   if (b.canMenubar) layouts.splice(1, 0, 'menubar');
   showLayout(b.layout);
   if (b.hotkey) { ui.hotkeyNote.textContent = `Show or hide from anywhere: ${b.hotkey}`; ui.hotkeyNote.hidden = false; }

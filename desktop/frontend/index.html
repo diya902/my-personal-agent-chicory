@@ -5,7 +5,7 @@
     <meta content="width=device-width, initial-scale=1.0" name="viewport"/>
     <meta http-equiv="Content-Security-Policy"
           content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src blob: https:; font-src 'self' data:; connect-src 'self' ws://localhost:* http://localhost:*; object-src 'none'; base-uri 'none'; form-action 'none'"/>
-    <title>Instinct</title>
+    <title>Chicory</title>
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -22,11 +22,16 @@
         <button class="icon-btn" id="drawerBtn" aria-label="Topics and files" title="Topics and files" hidden>
             <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 6h12M4 10h12M4 14h8" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
         </button>
-        <div class="mark" id="mark" aria-hidden="true"><svg><use href="#spark"/></svg></div>
+        <div class="mark" id="mark" aria-hidden="true" hidden><svg><use href="#spark"/></svg></div>
+        <canvas class="chicory" id="chicory" role="img" aria-label="Chicory the panda"></canvas>
         <div class="titles">
-            <div class="title" id="title">Instinct</div>
+            <div class="title" id="title">Chicory</div>
             <div class="subtitle" id="subtitle"></div>
         </div>
+        <button class="icon-btn pill-btn" id="savedBtn" aria-label="Saved for later" title="Saved for later" aria-expanded="false" hidden>
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5.5 3.5h9v13l-4.5-3.2-4.5 3.2z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
+            <span>Saved</span><span class="pill-count" id="savedBtnCount"></span>
+        </button>
         <button class="icon-btn" id="topicsBtn" aria-label="Search" title="Search topics and files" hidden>
             <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="9" cy="9" r="5.2" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M13 13l3.6 3.6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
             <span>Search</span>
@@ -42,6 +47,25 @@
                 </label>
                 <button class="menu-item" id="themeItem" role="menuitem">Appearance <span class="menu-val" id="themeVal">Auto</span></button>
                 <button class="menu-item" id="layoutItem" role="menuitem">Layout <span class="menu-val" id="layoutVal">Window</span></button>
+                <div class="menu-sep" role="separator"></div>
+                <label class="menu-item toggle">
+                    <span>Show Chicory</span>
+                    <input type="checkbox" id="showChicory"/>
+                </label>
+                <label class="menu-item toggle">
+                    <span>Greetings and kind lines</span>
+                    <input type="checkbox" id="greetToggle"/>
+                </label>
+                <label class="menu-item toggle">
+                    <span>Today card</span>
+                    <input type="checkbox" id="todayToggle"/>
+                </label>
+                <label class="menu-item toggle">
+                    <span>Milestones</span>
+                    <input type="checkbox" id="milestoneToggle"/>
+                </label>
+                <button class="menu-item" id="nameItem" role="menuitem">Companion's name <span class="menu-val" id="nameVal">Chicory</span></button>
+                <div class="menu-sep" role="separator"></div>
                 <button class="menu-item" id="reconnectItem" role="menuitem">Reconnect <kbd>⌘R</kbd></button>
                 <button class="menu-item danger" id="signOutItem" role="menuitem">Sign out</button>
                 <div class="menu-note" id="hotkeyNote" hidden></div>
@@ -64,6 +88,7 @@
                 <div class="empty-sub">Write a message below to start the conversation.</div>
             </div>
             <div id="messages"></div>
+            <div id="greetSlot"></div>
             <div id="activity" class="activity" hidden role="status">
                 <svg class="activity-mark" aria-hidden="true"><use href="#spark"/></svg>
                 <span id="activityLabel">Working</span>
@@ -78,24 +103,64 @@
             <button class="icon-btn" id="topicsBack" aria-label="Back to topics" hidden>
                 <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12 4.5 6.5 10l5.5 5.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
             </button>
-            <div class="drawer-brand">Instinct</div>
-            <input id="topicsSearch" type="search" placeholder="Search Instinct" autocomplete="off" aria-label="Search topics and files"/>
+            <div class="drawer-brand">Chicory</div>
+            <input id="topicsSearch" type="search" placeholder="Search topics and files" autocomplete="off" aria-label="Search topics and files"/>
             <div class="topics-title" id="topicsTitle" hidden></div>
             <button class="icon-btn" id="topicsClose" aria-label="Close">
                 <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5 5 15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
             </button>
         </div>
         <div class="topics-body" id="topicsBody"></div>
-        <div class="drawer-foot"><input id="drawerSearch" type="search" placeholder="Search Instinct" autocomplete="off" aria-label="Search topics and files"/></div>
+        <div class="drawer-foot"><input id="drawerSearch" type="search" placeholder="Search topics and files" autocomplete="off" aria-label="Search topics and files"/></div>
     </aside>
     <div id="actions" class="actions" role="menu" hidden></div>
+
+    <aside id="saved" class="saved" hidden aria-label="Saved for later">
+        <div class="saved-head">
+            <div class="saved-heading">Saved <span class="saved-count" id="savedCount"></span></div>
+            <button class="icon-btn" id="savedClose" aria-label="Close Saved">
+                <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5 5 15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+            </button>
+        </div>
+        <input id="savedSearch" class="saved-search" type="search" placeholder="Search saved" autocomplete="off" aria-label="Search saved"/>
+        <div class="saved-filters" id="savedFilters" role="group" aria-label="Filter by tag"></div>
+        <div class="saved-body">
+            <div class="saved-list" id="savedList"></div>
+            <div class="saved-done" id="savedDone" hidden>
+                <button class="link-btn saved-done-toggle" id="savedDoneToggle" aria-expanded="false">Done (0)</button>
+                <div id="savedDoneList" hidden></div>
+            </div>
+        </div>
+        <div class="saved-foot-bar">
+            <button class="secondary small" id="savedExport">Export as Markdown</button>
+            <div class="saved-note">Kept on this Mac only. Copies stay even if the original changes.</div>
+        </div>
+    </aside>
+
+    <div id="savePop" class="savepop" role="dialog" aria-label="Save for later" hidden>
+        <div class="savepop-title">Save for later</div>
+        <div class="savepop-excerpt"></div>
+        <label class="savepop-label" for="saveNote">Why are you saving this?</label>
+        <input id="saveNote" class="savepop-input" type="text" maxlength="140" placeholder="Optional, e.g. Book before Friday" autocomplete="off"/>
+        <div class="savepop-label">Tag</div>
+        <div class="chiprow" id="saveTags" role="group" aria-label="Tag"></div>
+        <div class="savepop-label">Remind me</div>
+        <div class="chiprow" id="saveRemind" role="group" aria-label="Remind me"></div>
+        <input id="savePick" class="savepop-input" type="datetime-local" aria-label="Reminder time" hidden/>
+        <div class="savepop-actions">
+            <button class="ask-option" id="saveCancel">Cancel</button>
+            <button class="ask-option solid" id="saveConfirm">Save</button>
+        </div>
+    </div>
+
+    <div id="toast" class="toast" role="status" hidden><span id="toastText"></span><button class="link-btn" id="toastAction" hidden></button></div>
 
     <div id="drop" class="drop" hidden><div>Drop to attach</div></div>
 
     <section id="gate" hidden>
         <div class="gate-card">
-            <svg class="gate-mark" aria-hidden="true"><use href="#spark"/></svg>
-            <h1 class="gate-title">Instinct, on your desktop</h1>
+            <canvas class="gate-chicory" id="gateChicory" aria-hidden="true"></canvas>
+            <h1 class="gate-title">Chicory, on your desktop</h1>
             <p class="gate-sub">Connect with the Instinct session already signed in to your browser.
                 You never type a password here.</p>
             <button class="primary" id="connectBtn">Connect</button>
@@ -138,7 +203,7 @@
                     <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4.5v11M4.5 10h11" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
                 </button>
                 <input type="file" id="filePick" multiple hidden/>
-                <textarea id="input" rows="1" placeholder="Message Instinct" autocomplete="off" aria-label="Message"></textarea>
+                <textarea id="input" rows="1" placeholder="Message Chicory" autocomplete="off" aria-label="Message"></textarea>
                 <button class="send" id="send" aria-label="Send">
                     <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 16V4.5M4.8 9.2 10 4l5.2 5.2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
                 </button>

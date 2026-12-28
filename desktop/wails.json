@@ -1,7 +1,7 @@
 {
   "$schema": "https://wails.io/schemas/config.v2.json",
-  "name": "Instinct Desktop",
-  "outputfilename": "Instinct Desktop",
+  "name": "Chicory",
+  "outputfilename": "Chicory",
   "frontend:install": "npm ci",
   "frontend:build": "npm run build",
   "frontend:dev:watcher": "npm run dev",
@@ -12,9 +12,9 @@
   },
   "info": {
     "companyName": "Instinct Desktop contributors",
-    "productName": "Instinct Desktop",
+    "productName": "Chicory",
     "productVersion": "1.0.0",
     "copyright": "© 2026 Instinct Desktop contributors. MIT licensed. Unofficial; not affiliated with Instinct.",
-    "comments": "Unofficial open-source desktop client for Instinct"
+    "comments": "Chicory: an unofficial open-source desktop client for Instinct"
   }
 }

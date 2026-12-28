@@ -49,7 +49,7 @@ const canMenubar = true
 const (
 	menubarWidth  = 380
 	menubarHeight = 580
-	windowTitle   = "Instinct"
+	windowTitle   = appTitle
 )
 
 var (
@@ -82,10 +82,10 @@ func setupTray(a *App) {
 		runtime.LockOSThread() // the icon's window and its message loop share this thread
 		systray.Run(func() {
 			systray.SetIcon(trayIcon)
-			systray.SetTooltip("Instinct (right-click for more)")
+			systray.SetTooltip("Chicory (right-click for more)")
 			systray.SetOnClick(func(systray.IMenu) { go handleTray(trayClick) })
 			systray.SetOnRClick(func(m systray.IMenu) { _ = m.ShowMenu() })
-			systray.AddMenuItem("Show Instinct", "").Click(func() { go handleTray(trayShow) })
+			systray.AddMenuItem("Show Chicory", "").Click(func() { go handleTray(trayShow) })
 			systray.AddMenuItem("Reconnect", "").Click(func() { go handleTray(trayReconnect) })
 			systray.AddSeparator()
 			systray.AddMenuItem("Quit", "").Click(func() { go handleTray(trayQuit) })
