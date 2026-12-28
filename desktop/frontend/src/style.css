@@ -761,3 +761,22 @@ body.wide.saved-open #log, body.wide.saved-open #composer, body.wide.saved-open 
   .saved, .savepop, .toast, .greet-wrap, .milestone { animation: none; }
 }
 .saved-excerpt.main { color: var(--ink); font-size: 13px; margin-top: 6px; }
+
+/* Save pill on a message: on hover, or always once saved */
+.bubble { position: relative; }
+.save-btn {
+  position: absolute; top: -11px; right: 12px; z-index: 2;
+  display: flex; align-items: center; gap: 4px; height: 22px; padding: 0 9px 0 7px; border-radius: 999px;
+  border: none; background: var(--raised); color: var(--ink-2); font: 500 11.5px var(--text); cursor: pointer;
+  box-shadow: inset 0 0 0 1px var(--line), 0 2px 6px rgb(63 43 41 / .10);
+  opacity: 0; transform: translateY(2px); transition: opacity .12s, transform .12s;
+}
+.save-btn svg { width: 12px; height: 12px; flex: none; }
+.turn:hover .save-btn, .save-btn:focus-visible, .save-btn.on { opacity: 1; transform: none; }
+.save-btn:hover { color: var(--ink); }
+.save-btn.on { color: var(--live); }
+.save-btn.on svg path { fill: currentColor; }
+.turn.pending .save-btn, .turn.failed .save-btn, .turn.queued .save-btn { display: none; }
+@media (prefers-reduced-motion: reduce) { .save-btn { transition: none; transform: none; } }
+.save-btn { user-select: none; -webkit-user-select: none; }
+.topics .save-btn { display: none; }

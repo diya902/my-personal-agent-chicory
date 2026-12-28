@@ -381,6 +381,18 @@ function voicePlayer(f) {
 }
 
 const COPY_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="2" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M10.5 3.5v-.5a1.5 1.5 0 0 0-1.5-1.5H4A1.5 1.5 0 0 0 2.5 3v5A1.5 1.5 0 0 0 4 9.5h.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>';
+const BOOKMARK_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 2.5h7v11L8 11l-3.5 2.5z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>';
+// A small "Save" pill on a message's top edge, shown on hover (or always, once saved).
+function saveButton() {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'save-btn';
+  b.title = 'Save for later (S)';
+  b.setAttribute('aria-label', b.title);
+  b.innerHTML = BOOKMARK_ICON;
+  b.appendChild(document.createElement('span')).textContent = 'Save';
+  return b;
+}
 const CHECK_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
 function metaLine(m) {
@@ -522,6 +534,7 @@ function userTurn(text, m = {}) {
     const bubble = document.createElement('div');
     bubble.className = 'bubble';
     bubble.textContent = text;
+    bubble.appendChild(saveButton());
     el.appendChild(bubble);
   }
   threadLink(el, m);
@@ -566,6 +579,7 @@ function buildBubble(m) {
           setTimeout(() => { copy.innerHTML = COPY_ICON; copy.title = 'Copy'; }, 1400);
         };
         body.appendChild(copy);
+        body.appendChild(saveButton());
         el.appendChild(body);
       }
       if (card) el.appendChild(card);
@@ -747,6 +761,7 @@ function appendMessages(list, live) {
   refreshTopics();
   refreshTyping();
   if (gotReply && live) chicory.onReplyArrived(wasAwaiting);
+  chicory.markSaved();
   if (stick) scrollToBottom();
   else if (live && list.length) ui.jump.hidden = false;
 }
@@ -773,6 +788,7 @@ function prependMessages(list) {
     firstDivider.remove();
   }
   ui.messages.prepend(frag);
+  chicory.markSaved();
   refreshRead();
   refreshTopics();
   ui.log.scrollTop += ui.log.scrollHeight - before;
@@ -1133,6 +1149,34 @@ ui.messages.addEventListener('contextmenu', (e) => {
 });
 document.addEventListener('click', (e) => { if (!ui.actions.contains(e.target)) closeActions(); });
 ui.log.addEventListener('scroll', closeActions, { passive: true });
+
+// Saving without right-click: the Save pill on a message, or hover it and press S.
+function saveTurn(el, x, y) {
+  if (!el?.dataset.id || el.matches('.pending, .failed, .queued')) return;
+  if (chicory.isSaved(el.dataset.id)) { chicory.openSaved(); return; }
+  closeActions();
+  chicory.openSave(el, x, y);
+}
+ui.messages.addEventListener('click', (e) => {
+  const b = e.target.closest('.save-btn');
+  if (!b) return;
+  e.preventDefault();
+  e.stopPropagation();
+  const r = b.getBoundingClientRect();
+  saveTurn(b.closest('.turn'), r.left - 140, r.bottom + 6);
+});
+let hoverTurn = null;
+ui.messages.addEventListener('mouseover', (e) => { hoverTurn = e.target.closest('.turn'); });
+ui.messages.addEventListener('mouseleave', () => { hoverTurn = null; });
+document.addEventListener('keydown', (e) => {
+  if (e.key.toLowerCase() !== 's' || e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
+  if (e.target.closest?.('input, textarea, select, [contenteditable]') || chicory.saveOpen()) return;
+  const el = hoverTurn?.isConnected ? hoverTurn : null;
+  if (!el || !el.dataset.text) return;
+  e.preventDefault();
+  const r = (el.querySelector('.md, .bubble') || el).getBoundingClientRect();
+  saveTurn(el, r.left + 24, r.bottom + 6);
+});
 
 // ---- topics: how Instinct files the conversation, with search ---------------------
 

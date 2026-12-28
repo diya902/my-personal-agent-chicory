@@ -118,7 +118,20 @@ const REMIND = [
 ];
 
 let saved = store.get('chicory.saved', []);
-const persist = () => { store.set('chicory.saved', saved); renderSaved(); };
+const persist = () => { store.set('chicory.saved', saved); renderSaved(); markSaved(); };
+
+// The Save pill on each message: "Saved" once that message is kept here.
+export function markSaved() {
+  const kept = new Set(saved.filter((s) => !s.done && s.msgId).map((s) => s.msgId));
+  document.querySelectorAll('.save-btn').forEach((b) => {
+    const on = kept.has(b.closest('.turn')?.dataset.id || '');
+    b.classList.toggle('on', on);
+    b.lastChild.textContent = on ? 'Saved' : 'Save';
+    b.title = on ? 'Saved for later (open Saved)' : 'Save for later (S)';
+    b.setAttribute('aria-label', b.title);
+  });
+}
+export const isSaved = (msgId) => saved.some((s) => !s.done && s.msgId === msgId);
 const sv = { filter: 'all', query: '', showDone: false };
 
 function whenLabel(ms) {
