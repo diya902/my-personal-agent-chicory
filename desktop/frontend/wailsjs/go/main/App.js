@@ -18,6 +18,10 @@ export function Contact() {
   return window['go']['main']['App']['Contact']();
 }
 
+export function ExportLibrary(arg1) {
+  return window['go']['main']['App']['ExportLibrary'](arg1);
+}
+
 export function ExportSaved(arg1) {
   return window['go']['main']['App']['ExportSaved'](arg1);
 }
@@ -52,6 +56,10 @@ export function ReactTo(arg1, arg2, arg3) {
 
 export function Resume() {
   return window['go']['main']['App']['Resume']();
+}
+
+export function ScanHistory(arg1) {
+  return window['go']['main']['App']['ScanHistory'](arg1);
 }
 
 export function Send(arg1, arg2) {

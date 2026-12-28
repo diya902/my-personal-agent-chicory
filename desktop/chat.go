@@ -17,6 +17,9 @@ import (
 
 const historyPageSize = 40
 
+// scanPageSize is how many events the Library reads per page when looking back.
+const scanPageSize = 100
+
 // The server sends ": ping" keepalives; silence longer than this means the
 // connection is dead (e.g. after sleep or a network change).
 const streamIdleTimeout = 75 * time.Second
@@ -186,6 +189,39 @@ func (c *conn) loadPage(cursor string) ([]UIMessage, bool, error) {
 		}
 	}
 	return out, more, nil
+}
+
+// scanPage reads one page of history for the Library's look back, leaving the
+// chat's own paging (cursor, seen messages) untouched. An empty cursor starts at
+// the newest message.
+func (c *conn) scanPage(cursor string) ([]UIMessage, string, error) {
+	q := `query ($chatId: ID!, $limit: Int, $cursor: String) {
+		chatHistory(chatId: $chatId, source: APP, limit: $limit, cursor: $cursor) { cursor events {` + historyEventFields + ` } }
+	}`
+	vars := map[string]any{"chatId": c.chatID, "limit": scanPageSize}
+	if cursor != "" {
+		vars["cursor"] = cursor
+	}
+	var d struct {
+		H historyPage `json:"chatHistory"`
+	}
+	if err := c.api.gql(c.ctx, q, vars, &d); err != nil {
+		if errors.Is(err, ErrAuth) {
+			c.expire()
+		}
+		return nil, "", err
+	}
+	out := []UIMessage{}
+	for _, e := range d.H.Events {
+		if m, ok := toUIMessage(e); ok {
+			out = append(out, m)
+		}
+	}
+	next := d.H.Cursor
+	if len(d.H.Events) == 0 || next == cursor {
+		next = ""
+	}
+	return out, next, nil
 }
 
 // ---- catch-up ------------------------------------------------------------------

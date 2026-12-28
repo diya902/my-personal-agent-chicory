@@ -10,6 +10,8 @@ export function ConnectWithCookie(arg1:string):Promise<main.Connected>;
 
 export function Contact():Promise<main.Contact>;
 
+export function ExportLibrary(arg1:string):Promise<string>;
+
 export function ExportSaved(arg1:string):Promise<string>;
 
 export function Files(arg1:string):Promise<Array<main.UIHostedFile>>;
@@ -27,6 +29,8 @@ export function React(arg1:string,arg2:string):Promise<void>;
 export function ReactTo(arg1:string,arg2:string,arg3:number):Promise<void>;
 
 export function Resume():Promise<main.Connected>;
+
+export function ScanHistory(arg1:string):Promise<main.ScanPage>;
 
 export function Send(arg1:string,arg2:string):Promise<void>;
 

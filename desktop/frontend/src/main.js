@@ -6,9 +6,10 @@ import { marked } from 'marked';
 import DOMPurify from 'dompurify';
 import {
   Boot, Resume, ConnectBrowser, ConnectWithCookie, LoadOlder, SendReply, ReactTo, LinkPreview, SendLocation, ShareMyLocation, Topics, TopicMessages, Files, UpdateDraft, SignOut, Contact,
-  SetNotifications, Notify, SetLayout, HideWindow, ExportSaved,
+  SetNotifications, Notify, SetLayout, HideWindow, ExportSaved, ExportLibrary, ScanHistory,
 } from '../wailsjs/go/main/App';
 import * as chicory from './companion.js';
+import * as library from './library.js';
 import { EventsOn, BrowserOpenURL } from '../wailsjs/runtime/runtime';
 
 // ---- dom ------------------------------------------------------------------------
@@ -21,7 +22,7 @@ const ui = {
   banner: $('banner'), bannerText: $('bannerText'), bannerAction: $('bannerAction'),
   log: $('log'), older: $('older'), messages: $('messages'), empty: $('empty'), jump: $('jump'),
   activity: $('activity'), activityLabel: $('activityLabel'), activityMeta: $('activityMeta'),
-  themeItem: $('themeItem'), themeVal: $('themeVal'),
+  themeItem: $('themeItem'), micBtn: $('micBtn'), libraryBtn: $('libraryBtn'),
   layoutItem: $('layoutItem'), layoutVal: $('layoutVal'), hotkeyNote: $('hotkeyNote'),
   tray: $('tray'), attach: $('attach'), filePick: $('filePick'), composerErr: $('composerErr'), drop: $('drop'),
   gate: $('gate'), connectBtn: $('connectBtn'), gateErr: $('gateErr'),
@@ -720,6 +721,7 @@ function appendMessages(list, live) {
   let gotReply = false;
   const wasAwaiting = state.awaitingUntil > Date.now() || Math.max(state.activity.run, state.activity.typing) > Date.now();
   chicory.track(list);
+  library.track(list);
   if (live && list.some((m) => !state.rendered.has(m.id))) chicory.clearGreeting();
   for (const m of list) {
     if (state.rendered.has(m.id)) continue;
@@ -769,6 +771,7 @@ function appendMessages(list, live) {
 function prependMessages(list) {
   const before = ui.log.scrollHeight;
   chicory.track(list);
+  library.track(list);
   const frag = document.createDocumentFragment();
   let lastDay = '';
   for (const m of list) {
@@ -902,8 +905,11 @@ function showGate(message = '') {
   ui.topicsBtn.hidden = true;
   ui.drawerBtn.hidden = true;
   ui.savedBtn.hidden = true;
+  ui.libraryBtn.hidden = true;
   closeTopics();
   chicory.closeSaved();
+  library.closeLibrary();
+  library.closeFull();
   chicory.closeSave();
   closeActions();
   setReply(null);
@@ -926,6 +932,7 @@ function showChat() {
   ui.topicsBtn.hidden = false;
   ui.drawerBtn.hidden = false;
   ui.savedBtn.hidden = false;
+  ui.libraryBtn.hidden = false;
   // Instinct's own number and address, as the phone app shows them.
   Contact().then((c) => {
     const parts = [];
@@ -960,6 +967,7 @@ function onConnected(res) {
   if (res.working) { state.activity.run = Date.now() + 90000; refreshTyping(); }
   scrollToBottom();
   ui.input.focus();
+  library.onConnected();
 }
 
 async function connectWith(fn, busyLabel) {
@@ -1257,8 +1265,10 @@ async function loadTopics(query = '') {
   }
 }
 
-async function openTopic(t) {
+async function openTopic(t, targetId = '') {
   if (!t?.id) return;
+  chicory.closeSaved();
+  library.closeLibrary();
   const seq = ++topicSeq;
   ui.topics.hidden = false;
   if (ui.topics.hidden) { state.drawerMode = 'search'; ui.topics.classList.remove('as-drawer'); }
@@ -1271,6 +1281,7 @@ async function openTopic(t) {
   try {
     const msgs = await TopicMessages(t.id);
     if (seq !== topicSeq) return;
+    library.track(msgs || [], { topic: t.title || '', topicId: t.id });
     const wrap = document.createElement('div');
     wrap.className = 'topic-thread';
     let last = '';
@@ -1282,6 +1293,8 @@ async function openTopic(t) {
     }
     if (!wrap.childElementCount) { wrap.className = 'topics-empty'; wrap.textContent = 'Nothing in this topic.'; }
     ui.topicsBody.appendChild(wrap);
+    const target = targetId && wrap.querySelector(`[data-id="${CSS.escape(targetId)}"]`);
+    if (target) requestAnimationFrame(() => { target.scrollIntoView({ block: 'center' }); target.classList.add('flash'); });
     // Answering any message of a topic keeps the answer in that topic.
     const lastMsg = (msgs || []).filter((m) => m.id).pop();
     if (lastMsg) {
@@ -1304,6 +1317,8 @@ async function openTopic(t) {
 // a search field at the bottom. Search (right) is only search.
 function openTopics(mode = 'search') {
   chicory.closeSaved();
+  library.closeLibrary();
+  library.closeFull();
   state.drawerMode = mode;
   ui.topics.classList.toggle('as-drawer', mode === 'drawer');
   ui.topics.classList.remove('in-topic');
@@ -1540,6 +1555,8 @@ function refreshSend() {
   ui.send.disabled = state.connState !== 'live' || (!ui.input.value.trim() && !state.files.length);
 }
 
+if (navigator.mediaDevices?.getUserMedia && window.MediaRecorder) ui.micBtn.hidden = false;
+ui.micBtn.addEventListener('click', (e) => { e.stopPropagation(); closeActions(); startRecording(); });
 ui.attach.addEventListener('click', (e) => { e.stopPropagation(); if (ui.actions.hidden) openAttachMenu(); else closeActions(); });
 ui.recStop.addEventListener('click', () => stopRecording(true));
 ui.recDiscard.addEventListener('click', () => stopRecording(false));
@@ -1602,6 +1619,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
   if (!ui.actions.hidden) { closeActions(); return; }
   if (!ui.menu.hidden) { closeMenu(); return; }
+  if (library.escape()) return;
   if (chicory.saveOpen()) { chicory.closeSave(); return; }
   if (chicory.savedOpen()) { chicory.closeSaved(); return; }
   if (!ui.topics.hidden) { closeTopics(); return; }
@@ -1620,13 +1638,15 @@ function applyTheme() {
   const pref = themes.includes(localStorage.getItem('theme')) ? localStorage.getItem('theme') : 'auto';
   const dark = pref === 'dark' || (pref === 'auto' && systemDark.matches);
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-  ui.themeVal.textContent = pref[0].toUpperCase() + pref.slice(1);
+  ui.themeItem.querySelectorAll('[data-theme-pick]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.themePick === pref)));
   return pref;
 }
 systemDark.addEventListener('change', applyTheme);
 ui.themeItem.addEventListener('click', (e) => {
   e.stopPropagation();
-  localStorage.setItem('theme', themes[(themes.indexOf(applyTheme()) + 1) % themes.length]);
+  const b = e.target.closest('[data-theme-pick]');
+  if (!b) return;
+  localStorage.setItem('theme', b.dataset.themePick);
   applyTheme();
 });
 applyTheme();
@@ -1797,7 +1817,22 @@ chicory.initCompanion({
   flash: flashMessage,
   isWorking: () => Math.max(state.activity.run, state.activity.typing, state.awaitingUntil) > Date.now(),
   appendToLog: (el) => { const stick = nearBottom(); ui.messages.appendChild(el); if (stick) scrollToBottom(); },
-  beforeSavedOpen: () => { closeTopics(); closeMenu(); },
+  beforeSavedOpen: () => { closeTopics(); closeMenu(); library.closeLibrary(); library.closeFull(); },
+});
+library.initLibrary({
+  name: () => chicory.companionName(),
+  files: () => Files(''),
+  scan: (cursor) => ScanHistory(cursor),
+  topics: () => Topics(''),
+  topicMessages: (id) => TopicMessages(id),
+  preview: (url) => LinkPreview(url),
+  open: (url) => { if (/^https?:/i.test(url)) BrowserOpenURL(url); },
+  flash: flashMessage,
+  openTopicAt: (id, title, msgId) => openTopic({ id, title }, msgId),
+  toast,
+  exportFile: (md) => ExportLibrary(md),
+  beforeOpen: () => { closeTopics(); closeMenu(); chicory.closeSaved(); },
+  errText,
 });
 refreshTyping();
 

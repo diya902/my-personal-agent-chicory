@@ -607,9 +607,39 @@ func panelDock(side string, screenW, screenH int) (x, y, h int) {
 // ExportSaved asks where to save the Saved list as Markdown and writes it there.
 // It returns the chosen path, or "" if the person cancelled.
 func (a *App) ExportSaved(markdown string) (string, error) {
+	return a.exportMarkdown("Export saved messages", "Chicory saved", markdown)
+}
+
+// ExportLibrary writes the Library's index of documents to a Markdown file the
+// user picks.
+func (a *App) ExportLibrary(markdown string) (string, error) {
+	return a.exportMarkdown("Export the Library", "Chicory library", markdown)
+}
+
+// ScanPage is one page of the Library's look back through history.
+type ScanPage struct {
+	Messages []UIMessage `json:"messages"`
+	Cursor   string      `json:"cursor"` // empty when there is nothing older
+}
+
+// ScanHistory returns one page of older messages for the Library, without
+// moving the chat's own place. Start with an empty cursor.
+func (a *App) ScanHistory(cursor string) (*ScanPage, error) {
+	c, err := a.current()
+	if err != nil {
+		return nil, err
+	}
+	msgs, next, err := c.scanPage(strings.TrimSpace(cursor))
+	if err != nil {
+		return nil, err
+	}
+	return &ScanPage{Messages: msgs, Cursor: next}, nil
+}
+
+func (a *App) exportMarkdown(title, name, markdown string) (string, error) {
 	path, err := wruntime.SaveFileDialog(a.ctx, wruntime.SaveDialogOptions{
-		Title:           "Export saved messages",
-		DefaultFilename: "Chicory saved " + time.Now().Format("2006-01-02") + ".md",
+		Title:           title,
+		DefaultFilename: name + " " + time.Now().Format("2006-01-02") + ".md",
 		Filters:         []wruntime.FileFilter{{DisplayName: "Markdown", Pattern: "*.md"}},
 	})
 	if err != nil || path == "" {
