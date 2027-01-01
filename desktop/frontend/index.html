@@ -28,6 +28,10 @@
             <div class="title" id="title">Chicory</div>
             <div class="subtitle" id="subtitle"></div>
         </div>
+        <button class="icon-btn pill-btn" id="markersBtn" aria-label="Markers" title="Markers: jump to messages you marked" aria-haspopup="true" aria-expanded="false" hidden>
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 17V3.5h9.5l-2.2 3.7 2.2 3.8H5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span>Markers</span><span class="pill-count mark-count" id="markersCount"></span>
+        </button>
         <button class="icon-btn pill-btn" id="savedBtn" aria-label="Saved for later" title="Saved for later" aria-expanded="false" hidden>
             <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5.5 3.5h9v13l-4.5-3.2-4.5 3.2z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
             <span>Saved</span><span class="pill-count" id="savedBtnCount"></span>
@@ -105,6 +109,8 @@
     </main>
 
     <button id="jump" class="jump" hidden>New messages</button>
+    <div id="markRail" class="mark-rail" aria-label="Markers along the chat" hidden></div>
+    <div id="markersMenu" class="menu markers-menu" role="menu" aria-label="Markers" hidden></div>
     <aside id="topics" class="topics" hidden aria-label="Topics">
         <div class="topics-head">
             <button class="icon-btn" id="topicsBack" aria-label="Back to topics" hidden>

@@ -10,6 +10,7 @@ import {
 } from '../wailsjs/go/main/App';
 import * as chicory from './companion.js';
 import * as library from './library.js';
+import * as markers from './markers.js';
 import { EventsOn, BrowserOpenURL } from '../wailsjs/runtime/runtime';
 
 // ---- dom ------------------------------------------------------------------------
@@ -88,6 +89,15 @@ function dayDivider(label) {
   const el = document.createElement('div');
   el.className = 'day';
   el.textContent = label;
+  return el;
+}
+// After a pause of half an hour or more, one quiet time above the next message,
+// in place of a time under every message.
+const GAP = 30 * 60000;
+function gapDivider(at) {
+  const el = document.createElement('div');
+  el.className = 'day gap';
+  el.textContent = timeLabel(at);
   return el;
 }
 
@@ -384,10 +394,42 @@ function voicePlayer(f) {
 const COPY_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="2" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M10.5 3.5v-.5a1.5 1.5 0 0 0-1.5-1.5H4A1.5 1.5 0 0 0 2.5 3v5A1.5 1.5 0 0 0 4 9.5h.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>';
 const BOOKMARK_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 2.5h7v11L8 11l-3.5 2.5z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>';
 // A small "Save" pill on a message's top edge, shown on hover (or always, once saved).
+// Copy, Save and Mark: one quiet row that shows when you hover a message.
+function hoverActions(copyText) {
+  const row = document.createElement('div');
+  row.className = 'acts';
+  if (copyText) {
+    const copy = document.createElement('button');
+    copy.type = 'button';
+    copy.className = 'act-btn copy-btn';
+    copy.title = 'Copy';
+    copy.setAttribute('aria-label', 'Copy message');
+    copy.innerHTML = COPY_ICON;
+    copy.appendChild(document.createElement('span')).textContent = 'Copy';
+    copy.onclick = async (e) => {
+      e.stopPropagation();
+      const label = copy.lastChild;
+      try { await navigator.clipboard.writeText(copyText); label.textContent = 'Copied'; } catch { label.textContent = "Couldn't copy"; }
+      setTimeout(() => { label.textContent = 'Copy'; }, 1400);
+    };
+    row.appendChild(copy);
+  }
+  row.appendChild(saveButton());
+  const mark = document.createElement('button');
+  mark.type = 'button';
+  mark.className = 'act-btn mark-btn';
+  mark.title = 'Mark this message (M)';
+  mark.setAttribute('aria-label', mark.title);
+  mark.innerHTML = markers.FLAG_ICON;
+  mark.appendChild(document.createElement('span')).textContent = 'Mark';
+  row.appendChild(mark);
+  return row;
+}
+
 function saveButton() {
   const b = document.createElement('button');
   b.type = 'button';
-  b.className = 'save-btn';
+  b.className = 'act-btn save-btn';
   b.title = 'Save for later (S)';
   b.setAttribute('aria-label', b.title);
   b.innerHTML = BOOKMARK_ICON;
@@ -535,7 +577,7 @@ function userTurn(text, m = {}) {
     const bubble = document.createElement('div');
     bubble.className = 'bubble';
     bubble.textContent = text;
-    bubble.appendChild(saveButton());
+    bubble.appendChild(hoverActions(''));
     el.appendChild(bubble);
   }
   threadLink(el, m);
@@ -570,17 +612,7 @@ function buildBubble(m) {
       const showText = m.content && !(card && onlyUrl(m.content));
       if (showText) {
         renderMarkdown(body, m.content);
-        const copy = document.createElement('button');
-        copy.className = 'copy';
-        copy.title = 'Copy';
-        copy.setAttribute('aria-label', 'Copy message');
-        copy.innerHTML = COPY_ICON;
-        copy.onclick = async () => {
-          try { await navigator.clipboard.writeText(m.content); copy.innerHTML = CHECK_ICON; copy.title = 'Copied'; } catch { copy.title = 'Could not copy'; }
-          setTimeout(() => { copy.innerHTML = COPY_ICON; copy.title = 'Copy'; }, 1400);
-        };
-        body.appendChild(copy);
-        body.appendChild(saveButton());
+        body.appendChild(hoverActions(m.content));
         el.appendChild(body);
       }
       if (card) el.appendChild(card);
@@ -742,7 +774,10 @@ function appendMessages(list, live) {
       ui.messages.appendChild(dayDivider(day));
       state.lastDay = day;
       if (!state.firstDay) state.firstDay = day;
+    } else if (m.at && state.lastAt && m.at - state.lastAt >= GAP) {
+      ui.messages.appendChild(gapDivider(m.at));
     }
+    if (m.at) state.lastAt = Math.max(state.lastAt || 0, m.at);
     const el = buildBubble(m);
     if (!el) continue;
     if (live) el.classList.add('fresh');
@@ -764,6 +799,7 @@ function appendMessages(list, live) {
   refreshTyping();
   if (gotReply && live) chicory.onReplyArrived(wasAwaiting);
   chicory.markSaved();
+  markers.refresh();
   if (stick) scrollToBottom();
   else if (live && list.length) ui.jump.hidden = false;
 }
@@ -773,7 +809,7 @@ function prependMessages(list) {
   chicory.track(list);
   library.track(list);
   const frag = document.createDocumentFragment();
-  let lastDay = '';
+  let lastDay = '', lastAt = 0;
   for (const m of list) {
     if (state.rendered.has(m.id)) continue;
     state.rendered.add(m.id);
@@ -781,7 +817,10 @@ function prependMessages(list) {
     if (day && day !== lastDay) {
       frag.appendChild(dayDivider(day));
       lastDay = day;
+    } else if (m.at && lastAt && m.at - lastAt >= GAP) {
+      frag.appendChild(gapDivider(m.at));
     }
+    if (m.at) lastAt = m.at;
     const el = buildBubble(m);
     if (el) frag.appendChild(el);
   }
@@ -792,6 +831,7 @@ function prependMessages(list) {
   }
   ui.messages.prepend(frag);
   chicory.markSaved();
+  markers.refresh();
   refreshRead();
   refreshTopics();
   ui.log.scrollTop += ui.log.scrollHeight - before;
@@ -802,6 +842,7 @@ function resetLog() {
   state.rendered.clear();
   state.pending.clear();
   state.lastDay = '';
+  state.lastAt = 0;
   state.firstDay = '';
   state.awaitingUntil = 0;
   state.activity = { typing: 0, run: 0, step: 0 };
@@ -906,6 +947,8 @@ function showGate(message = '') {
   ui.drawerBtn.hidden = true;
   ui.savedBtn.hidden = true;
   ui.libraryBtn.hidden = true;
+  markers.closeList();
+  markers.refresh();
   closeTopics();
   chicory.closeSaved();
   library.closeLibrary();
@@ -933,6 +976,7 @@ function showChat() {
   ui.drawerBtn.hidden = false;
   ui.savedBtn.hidden = false;
   ui.libraryBtn.hidden = false;
+  markers.refresh();
   // Instinct's own number and address, as the phone app shows them.
   Contact().then((c) => {
     const parts = [];
@@ -1145,6 +1189,7 @@ function openActions(el, x, y, fileIndex = -1) {
   if (sent) item('Reply', () => setReply({ id: fileIndex >= 0 ? `${id}#${fileIndex}` : id, preview: fileIndex >= 0 ? 'Attachment' : (text || 'Attachment').replace(/\s+/g, ' ').slice(0, 120) }));
   if (text) item('Copy', () => navigator.clipboard.writeText(text).catch(() => {}));
   if (sent && text && fileIndex < 0) item('Save for later', () => chicory.openSave(el, x, y));
+  if (sent && fileIndex < 0) item(markers.isMarked(id) ? 'Edit marker…' : 'Mark…', () => markers.markTurn(el));
   if (!ui.actions.childElementCount) return;
   ui.actions.hidden = false;
   const r = ui.actions.getBoundingClientRect();
@@ -1179,6 +1224,8 @@ function saveTurn(el, x, y) {
   chicory.openSave(el, x, y);
 }
 ui.messages.addEventListener('click', (e) => {
+  const mk = e.target.closest('.mark-btn');
+  if (mk) { e.preventDefault(); e.stopPropagation(); markers.markTurn(mk.closest('.turn'), mk); return; }
   const b = e.target.closest('.save-btn');
   if (!b) return;
   e.preventDefault();
@@ -1190,11 +1237,13 @@ let hoverTurn = null;
 ui.messages.addEventListener('mouseover', (e) => { hoverTurn = e.target.closest('.turn'); });
 ui.messages.addEventListener('mouseleave', () => { hoverTurn = null; });
 document.addEventListener('keydown', (e) => {
-  if (e.key.toLowerCase() !== 's' || e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
+  const k = e.key.toLowerCase();
+  if ((k !== 's' && k !== 'm') || e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
   if (e.target.closest?.('input, textarea, select, [contenteditable]') || chicory.saveOpen()) return;
   const el = hoverTurn?.isConnected ? hoverTurn : null;
   if (!el || !el.dataset.text) return;
   e.preventDefault();
+  if (k === 'm') { markers.markTurn(el, el.querySelector('.mark-btn') || undefined); return; }
   const r = (el.querySelector('.md, .bubble') || el).getBoundingClientRect();
   saveTurn(el, r.left + 24, r.bottom + 6);
 });
@@ -1633,6 +1682,7 @@ document.addEventListener('keydown', (e) => {
   if (!ui.actions.hidden) { closeActions(); return; }
   if (!ui.menu.hidden) { closeMenu(); return; }
   if (library.escape()) return;
+  if (markers.escape()) return;
   if (chicory.saveOpen()) { chicory.closeSave(); return; }
   if (chicory.savedOpen()) { chicory.closeSaved(); return; }
   if (!ui.topics.hidden) { closeTopics(); return; }
@@ -1723,13 +1773,19 @@ ui.input.addEventListener('input', () => {
 ui.log.addEventListener('scroll', () => { if (nearBottom()) ui.jump.hidden = true; });
 ui.jump.addEventListener('click', scrollToBottom);
 
+// One page of earlier messages; true while there are more.
+async function loadOlderPage() {
+  if (ui.older.hidden) return false;
+  const res = await LoadOlder();
+  prependMessages(res.messages || []);
+  ui.older.hidden = !res.hasOlder;
+  return !!res.hasOlder;
+}
 ui.older.addEventListener('click', async () => {
   ui.older.disabled = true;
   ui.older.textContent = 'Loading…';
   try {
-    const res = await LoadOlder();
-    prependMessages(res.messages || []);
-    ui.older.hidden = !res.hasOlder;
+    await loadOlderPage();
   } catch (e) {
     ui.older.textContent = `Couldn't load: ${errText(e)}. Try again`;
     ui.older.disabled = false;
@@ -1831,6 +1887,15 @@ chicory.initCompanion({
   isWorking: () => Math.max(state.activity.run, state.activity.typing, state.awaitingUntil) > Date.now(),
   appendToLog: (el) => { const stick = nearBottom(); ui.messages.appendChild(el); if (stick) scrollToBottom(); },
   beforeSavedOpen: () => { closeTopics(); closeMenu(); library.closeLibrary(); library.closeFull(); },
+});
+markers.initMarkers({
+  log: ui.log,
+  messages: ui.messages,
+  toast,
+  flash: flashMessage,
+  loadOlder: loadOlderPage,
+  chatShown: () => ui.gate.hidden,
+  beforeOpen: () => { closeMenu(); closeActions(); },
 });
 library.initLibrary({
   name: () => chicory.companionName(),

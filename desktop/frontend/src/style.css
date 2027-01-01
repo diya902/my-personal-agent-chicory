@@ -13,6 +13,8 @@
   --on-mine: #f3f8f2;
   --bubble: #dcebdf;
   --on-bubble: #1c3a29;
+  --mark: #a66f12;
+  --mark-bg: #f6ebd2;
   --live: #3f8a6e;
   --wait: #b7832a;
   --err: #c8394a;
@@ -34,8 +36,10 @@
   --line: rgb(242 233 225 / .13);
   --mine: #ecdccd;
   --on-mine: #2b1f1d;
-  --bubble: #ecdccd;
-  --on-bubble: #2b1f1d;
+  --bubble: #342a28;
+  --on-bubble: #f2e9e1;
+  --mark: #e0ae58;
+  --mark-bg: rgb(224 174 88 / .13);
   --live: #7fc1b0;
   --wait: #e0ae58;
   --err: #f0737b;
@@ -157,12 +161,14 @@ button { font: inherit; color: inherit; }
 /* A turn is one message plus its small meta line. */
 .turn { display: flex; flex-direction: column; margin-top: 14px; position: relative; }
 .turn.me { align-items: flex-end; }
-.turn.me + .turn.me, .turn.bot + .turn.bot { margin-top: 6px; }
+.turn.me + .turn.me { margin-top: 6px; }
+.turn.bot + .turn.bot { margin-top: 10px; }
+.turn.me + .turn.bot, .turn.bot + .turn.me { margin-top: 18px; }
 .turn.fresh { animation: rise .18s ease-out; }
 @keyframes rise { from { opacity: 0; transform: translateY(5px); } }
 
 .bubble {
-  max-width: 82%; padding: 9px 14px; border-radius: 20px 20px 6px 20px;
+  max-width: min(80%, 560px); padding: 7px 12px; border-radius: 16px 16px 5px 16px;
   background: var(--bubble); color: var(--on-bubble);
   white-space: pre-wrap; overflow-wrap: anywhere; user-select: text;
 }
@@ -170,22 +176,13 @@ button { font: inherit; color: inherit; }
 .turn.me.failed .bubble { background: transparent; color: var(--err); box-shadow: inset 0 0 0 1.5px var(--err); }
 
 .turn.bot { align-items: flex-start; }
+/* Chicory's replies sit on the page as plain text, at a comfortable reading width. */
 .turn.bot .md {
-  max-width: 86%; padding: 9px 14px; border-radius: 20px 20px 20px 6px;
-  background: var(--raised); box-shadow: inset 0 0 0 1px var(--line);
+  max-width: min(100%, 640px); padding: 0; line-height: 1.6;
   overflow-wrap: anywhere; user-select: text;
 }
-.turn.bot .md.bare { padding: 0; background: none; box-shadow: none; }
-.turn.bot .md:not(.bare) { position: relative; padding-right: 38px; }
-.copy {
-  position: absolute; right: 7px; bottom: 7px; width: 24px; height: 24px; border-radius: 8px;
-  display: grid; place-items: center; border: none; background: transparent; cursor: pointer;
-  color: var(--ink-3); transition: color .12s, background .12s;
-}
-.copy svg { width: 14px; height: 14px; }
 /* bubbles in a run tuck together; only the last keeps its tail */
-.turn.me:has(+ .turn.me) .bubble { border-bottom-right-radius: 20px; }
-.turn.bot:has(+ .turn.bot) .md { border-bottom-left-radius: 20px; }
+.turn.me:has(+ .turn.me) .bubble { border-bottom-right-radius: 16px; }
 .who { font-size: 11px; font-weight: 600; color: var(--ink-2); margin-bottom: 2px; }
 
 .meta {
@@ -193,9 +190,14 @@ button { font: inherit; color: inherit; }
   font-size: 11px; color: var(--ink-3); height: 18px; margin-top: 3px; padding: 0 6px;
   font-variant-numeric: tabular-nums;
 }
-/* the time shows once per run of messages, under the last one */
-.turn.me:has(+ .turn.me) .meta, .turn.bot:has(+ .turn.bot) .meta { display: none; }
-.turn.pending .meta, .turn.failed .meta, .turn.queued .meta, .turn.me.read:has(+ .turn.me) .meta { display: flex; }
+/* Times show when you hover a message; a quiet time above the next message marks
+   any long pause. Sending, failed, queued and Read always show. */
+.meta { height: 16px; margin-top: 2px; }
+.meta .time { opacity: 0; transition: opacity .12s; }
+.turn:hover .meta .time, .turn.pending .meta .time, .turn.failed .meta .time, .turn.queued .meta .time, .turn.read .meta .time { opacity: 1; }
+.turn.me:has(+ .turn.me):not(.read):not(.pending):not(.failed):not(.queued) .meta,
+.turn.bot:has(+ .turn.bot) .meta { height: 0; margin: 0; overflow: visible; }
+.turn.bot:has(+ .turn.bot):hover .meta { height: 16px; margin-top: 2px; }
 .meta { gap: 5px; }
 .readtag { font-weight: 650; color: var(--ink-2); }
 .turn.failed .meta { color: var(--err); }
@@ -553,6 +555,9 @@ button { font: inherit; color: inherit; }
 button.quote { border: none; cursor: pointer; font: inherit; font-size: 11.5px; text-align: left; }
 .turn.flash > .bubble, .turn.flash > .md, .turn.flash > .files, .turn.flash > .ask, .turn.flash > .linkcard { animation: flash 1.2s ease-out; }
 @keyframes flash { 0%, 40% { box-shadow: 0 0 0 3px var(--live); } 100% { box-shadow: 0 0 0 3px transparent; } }
+/* plain replies have no edge to ring, so they glow softly instead */
+.turn.flash > .md { animation: flash-soft 1.6s ease-out; border-radius: 6px; }
+@keyframes flash-soft { 0%, 40% { background: var(--mark-bg); box-shadow: 0 0 0 8px var(--mark-bg); } 100% { background: transparent; box-shadow: 0 0 0 8px transparent; } }
 
 /* recording, and the peek at a typed link */
 .recbar { display: flex; align-items: center; gap: 8px; padding-right: 8px; }
@@ -768,24 +773,89 @@ body.wide.saved-open #log, body.wide.saved-open #composer, body.wide.saved-open 
 }
 .saved-excerpt.main { color: var(--ink); font-size: 12px; margin-top: 6px; }
 
-/* Save pill on a message: on hover, or always once saved */
+/* Copy, Save and Mark: a small row floating above the message on hover.
+   Save stays visible once a message is saved. */
 .bubble { position: relative; }
-.save-btn {
-  position: absolute; top: -11px; right: 12px; z-index: 2;
-  display: flex; align-items: center; gap: 4px; height: 22px; padding: 0 9px 0 7px; border-radius: 999px;
+.acts {
+  position: absolute; top: -16px; z-index: 2; display: flex; gap: 4px;
+  user-select: none; -webkit-user-select: none; pointer-events: none;
+}
+.turn.bot .acts { left: 0; }
+.turn.me .acts { right: 4px; }
+.act-btn {
+  display: flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px 0 6px; border-radius: 7px;
   border: none; background: var(--raised); color: var(--ink-2); font: 500 11px var(--text); cursor: pointer;
   box-shadow: inset 0 0 0 1px var(--line), 0 2px 6px rgb(0 0 0 / .08);
-  opacity: 0; transform: translateY(2px); transition: opacity .12s, transform .12s;
+  opacity: 0; transform: translateY(2px); transition: opacity .12s, transform .12s; pointer-events: auto;
 }
-.save-btn svg { width: 12px; height: 12px; flex: none; }
-.turn:hover .save-btn, .save-btn:focus-visible, .save-btn.on { opacity: 1; transform: none; }
-.save-btn:hover { color: var(--ink); }
+.act-btn svg { width: 12px; height: 12px; flex: none; }
+.turn:hover .act-btn, .act-btn:focus-visible, .save-btn.on { opacity: 1; transform: none; }
+.turn:not(:hover) .act-btn:not(.on):not(:focus-visible) { pointer-events: none; }
+.act-btn:hover { color: var(--ink); }
 .save-btn.on { color: var(--live); }
 .save-btn.on svg path { fill: currentColor; }
-.turn.pending .save-btn, .turn.failed .save-btn, .turn.queued .save-btn { display: none; }
-@media (prefers-reduced-motion: reduce) { .save-btn { transition: none; transform: none; } }
-.save-btn { user-select: none; -webkit-user-select: none; }
-.topics .save-btn { display: none; }
+.mark-btn.on { color: var(--mark); }
+.turn.pending .acts, .turn.failed .acts, .turn.queued .acts { display: none; }
+@media (prefers-reduced-motion: reduce) { .act-btn { transition: none; transform: none; } }
+.topics .acts { display: none; }
+
+/* ---- markers ---- */
+.mark-tag {
+  display: inline-flex; align-items: center; gap: 4px; max-width: 80%; margin-bottom: 5px;
+  padding: 1px 7px; border-radius: 6px; border: none; cursor: pointer;
+  background: var(--mark-bg); color: var(--mark); font: 600 11px var(--text);
+}
+.mark-tag span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mark-tag svg { width: 11px; height: 11px; flex: none; }
+.turn.me .mark-tag { align-self: flex-end; }
+.mark-rail {
+  position: absolute; width: 4px; border-radius: 2px; background: var(--line); z-index: 4;
+}
+.mark-tick {
+  position: absolute; right: -6px; width: 16px; height: 14px; margin-top: -7px; padding: 0;
+  border: none; background: none; cursor: pointer; display: grid; place-items: center;
+}
+.mark-tick-bar { width: 12px; height: 4px; border-radius: 2px; background: var(--mark); }
+.mark-tick:hover .mark-tick-bar, .mark-tick:focus-visible .mark-tick-bar { height: 6px; }
+.mark-tick-label {
+  position: absolute; right: 22px; top: 50%; transform: translateY(-50%); white-space: nowrap; max-width: 240px;
+  overflow: hidden; text-overflow: ellipsis; font: 500 11px var(--text); color: var(--ink);
+  background: var(--raised); border-radius: 7px; padding: 3px 8px; box-shadow: inset 0 0 0 1px var(--line), var(--shadow);
+  opacity: 0; pointer-events: none; transition: opacity .12s;
+}
+.mark-tick:hover .mark-tick-label, .mark-tick:focus-visible .mark-tick-label { opacity: 1; }
+#markersBtn svg { color: var(--mark); }
+.pill-count.mark-count { background: var(--mark); color: var(--paper); }
+.markers-menu { position: fixed; right: auto; width: 320px; max-height: 60vh; overflow-y: auto; z-index: 40; }
+.markers-head, .markers-foot { padding: 6px 10px; font-size: 11px; color: var(--ink-3); }
+.markers-foot { border-top: 1px solid var(--line); margin-top: 4px; }
+.markers-item {
+  width: 100%; display: flex; align-items: flex-start; gap: 9px; padding: 8px 10px; border: none; border-radius: 9px;
+  background: transparent; color: var(--ink); text-align: left; cursor: pointer; font: inherit;
+}
+.markers-item:hover, .markers-item:focus-visible { background: var(--sunk); outline: none; }
+.markers-flag { color: var(--mark); flex: none; margin-top: 2px; }
+.markers-flag svg { width: 13px; height: 13px; display: block; }
+.markers-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.markers-name { font-size: 12.5px; font-weight: 600; }
+.markers-prev { font-size: 11px; color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.markers-when { font-size: 11px; color: var(--ink-3); flex: none; }
+.markers-empty { padding: 8px 10px 10px; font-size: 12px; color: var(--ink-2); }
+.markpop {
+  position: fixed; z-index: 50; width: 280px; padding: 12px; border-radius: 14px; display: flex; flex-direction: column; gap: 8px;
+  background: var(--raised); box-shadow: inset 0 0 0 1px var(--line), var(--shadow); animation: rise .15s ease-out;
+}
+.markpop-label { font-size: 11px; color: var(--ink-3); }
+.markpop-input {
+  height: 32px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--mark); outline: none;
+  background: var(--paper); color: var(--ink); font: inherit; font-size: 13px; user-select: text;
+}
+.markpop-row { display: flex; align-items: center; gap: 6px; }
+.markpop-fill { flex: 1; }
+.markpop .primary.small, .markpop .secondary.small { padding: 6px 12px; font-size: 12px; font-weight: 600; }
+.markpop-remove { color: var(--err); font-size: 12px; }
+@media (prefers-reduced-motion: reduce) { .markpop { animation: none; } }
+.day.gap { background: none; color: var(--ink-3); margin: 14px 0 2px; padding: 0; font-weight: 400; }
 
 /* ---- Appearance switch in the menu ---- */
 .theme-row { cursor: default; }
